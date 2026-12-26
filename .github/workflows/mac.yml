@@ -30,6 +30,11 @@ jobs:
           lipo -archs macos/Keepskip.app/Contents/MacOS/keepskip
           plutil -p macos/Keepskip.app/Contents/Info.plist
           ls -la dmg
+          hdiutil attach -quiet -nobrowse -mountpoint /tmp/dmg dmg/*.dmg
+          ls -la /tmp/dmg
+          codesign --verify --deep --strict /tmp/dmg/Keepskip.app && echo "설치 파일 안의 앱도 서명이 맞음"
+          spctl --assess --type execute -vv /tmp/dmg/Keepskip.app || true
+          hdiutil detach -quiet /tmp/dmg
       - uses: actions/upload-artifact@v4
         with:
           name: Keepskip-mac
@@ -44,7 +49,9 @@ jobs:
           printf '장보기\n\n우유, 달걀, 식빵, 사과, 양파, 두부, 참기름, 간장, 세제, 휴지' > "$h/Documents/장보기.txt"
           KEEPSKIP_HOME="$h" KEEPSKIP_DATA="$RUNNER_TEMP/data" src-tauri/target/universal-apple-darwin/release/bundle/macos/Keepskip.app/Contents/MacOS/keepskip > "$s/log.txt" 2>&1 &
           pid=$!; sleep 8
-          osascript -l JavaScript ../.github/look.js $pid "$s" 다음 불러오기 '정리 시작' '새 폴더' || screencapture -x "$s/x.png"
+          find "$h" -type f | sort > "$RUNNER_TEMP/before"
+          osascript -l JavaScript ../.github/look.js $pid "$s" menu:Keepskip menu:편집 다음 다운로드 불러오기 '정리 시작' 지우기 key:z 지우기 지우기 추가 닫기 '지울 항목' '개 지우기' 'last:개 지우기' || screencapture -x "$s/x.png"
+          find "$h" -type f | sort > "$RUNNER_TEMP/after"; echo "없어진 파일"; diff "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" || true
           kill -0 $pid && echo "앱이 켜져 있음"; cat "$s/log.txt"; kill $pid
       - uses: actions/upload-artifact@v4
         if: always()

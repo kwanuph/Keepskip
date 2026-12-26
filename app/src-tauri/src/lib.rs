@@ -363,8 +363,34 @@ fn window(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// 화면 맨 위의 메뉴. 말은 macOS가 쓰는 것을 따른다
+#[cfg(target_os = "macos")]
+fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{AboutMetadata, Menu, PredefinedMenuItem as P, Submenu, WINDOW_SUBMENU_ID};
+    let info = app.package_info();
+    let about = AboutMetadata { name: Some("Keepskip".into()), version: Some(info.version.to_string()), copyright: app.config().bundle.copyright.clone(), ..Default::default() };
+    let line = || P::separator(app);
+    Menu::with_items(app, &[
+        &Submenu::with_items(app, "Keepskip", true, &[
+            &P::about(app, Some("Keepskip에 관하여"), Some(about))?, &line()?, &P::services(app, Some("서비스"))?, &line()?,
+            &P::hide(app, Some("Keepskip 가리기"))?, &P::hide_others(app, Some("기타 가리기"))?, &P::show_all(app, Some("모두 보기"))?, &line()?, &P::quit(app, Some("Keepskip 종료"))?,
+        ])?,
+        &Submenu::with_items(app, "파일", true, &[&P::close_window(app, Some("윈도우 닫기"))?])?,
+        &Submenu::with_items(app, "편집", true, &[
+            &P::undo(app, Some("실행 취소"))?, &P::redo(app, Some("실행 복귀"))?, &line()?,
+            &P::cut(app, Some("오려두기"))?, &P::copy(app, Some("복사하기"))?, &P::paste(app, Some("붙여넣기"))?, &P::select_all(app, Some("전체 선택"))?,
+        ])?,
+        &Submenu::with_items(app, "보기", true, &[&P::fullscreen(app, Some("전체 화면"))?])?,
+        &Submenu::with_id_and_items(app, WINDOW_SUBMENU_ID, "윈도우", true, &[&P::minimize(app, Some("최소화"))?, &P::maximize(app, Some("확대/축소"))?])?,
+    ])
+}
+
 pub fn run() {
     let mut app = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    {
+        app = app.menu(menu);
+    }
     if own().is_none() {
         app = app.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") {
