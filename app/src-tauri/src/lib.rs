@@ -384,7 +384,7 @@ pub fn run() {
             let cache = match &own { Some(d) => d.join("thumbs"), None => app.path().app_cache_dir()?.join("thumbs") };
             fs::create_dir_all(&data)?;
             let db = store::open(&data.join("keepskip.db"))?;
-            files::recover(&db)?;
+            files::recover(&db, &cache)?;
             app.manage(Keep { db: Mutex::new(db), cache, pool: Pool::new(6), reading: Mutex::new(()), stop: AtomicBool::new(false), nobin: Default::default() });
             window(app)?;
             Ok(())

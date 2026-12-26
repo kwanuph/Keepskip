@@ -225,7 +225,7 @@ pub fn relocate(keep: &Keep, root: &Path, list: &[Move], tell: &dyn Fn(usize)) -
                     why = Some("busy");
                     break;
                 }
-                place(&db, r.id, to, source).map_err(fail)?;
+                place(&db, &keep.cache, r.id, to, source).map_err(fail)?;
                 done.push((r, to, job));
             }
             if why.is_some() {
@@ -234,7 +234,7 @@ pub fn relocate(keep: &Keep, root: &Path, list: &[Move], tell: &dyn Fn(usize)) -
                     if carry(to, &r.path).is_ok() {
                         let db = keep.db.lock().unwrap();
                         end(&db, job, "undone", None).map_err(fail)?;
-                        place(&db, r.id, &r.path, home_of(&db, &r.path).map_err(fail)?.unwrap_or(source)).map_err(fail)?;
+                        place(&db, &keep.cache, r.id, &r.path, home_of(&db, &r.path).map_err(fail)?.unwrap_or(source)).map_err(fail)?;
                     }
                 }
             }
@@ -245,8 +245,14 @@ pub fn relocate(keep: &Keep, root: &Path, list: &[Move], tell: &dyn Fn(usize)) -
     Ok(Moved { batch, list: out })
 }
 
-fn place(db: &Connection, id: i64, path: &Path, source: i64) -> Sql<usize> {
-    db.execute("update file set path = ?, source = ?, lost = 0 where id = ?", params![path.to_string_lossy(), source, id])
+/// 옮긴 파일의 새 위치를 적는다. 고친 때를 2초나 10밀리초 단위로만 적는 드라이브도 있어서, 옮긴 뒤의 값을 다시 읽는다
+pub fn place(db: &Connection, cache: &Path, id: i64, path: &Path, source: i64) -> Sql<usize> {
+    let old: i64 = db.query_row("select mtime from file where id = ?", [id], |r| r.get(0)).optional()?.unwrap_or(0);
+    let new = fs::symlink_metadata(path).and_then(|m| m.modified()).map(scan::millis).unwrap_or(old);
+    if new != old {
+        pics::restamp(cache, id, old, new);
+    }
+    db.execute("update file set path = ?, source = ?, mtime = ?, lost = 0 where id = ?", params![path.to_string_lossy(), source, new, id])
 }
 
 /// 이 파일이 들어 있는 고른 폴더. 겹치면 더 안쪽 폴더를 쓴다
@@ -275,7 +281,7 @@ pub fn undo(keep: &Keep, batch: i64) -> Sql<Vec<Done>> {
             end(&db, job, "undone", None)?;
             let home = home_of(&db, &src)?;
             if let Some(h) = home {
-                place(&db, id, &src, h)?;
+                place(&db, &keep.cache, id, &src, h)?;
             }
         }
         // 옮기면서 새로 만든 폴더는 비어 있을 때만 지운다
@@ -288,7 +294,7 @@ pub fn undo(keep: &Keep, batch: i64) -> Sql<Vec<Done>> {
 }
 
 /// 옮기는 도중에 앱이 꺼졌다면, 파일이 지금 있는 곳을 보고 기록을 맞춘다
-pub fn recover(db: &Connection) -> Sql<()> {
+pub fn recover(db: &Connection, cache: &Path) -> Sql<()> {
     let jobs: Vec<(i64, String, i64, String, Option<String>)> = db.prepare("select id, kind, file, src, dst from job where state = 'start'")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<Sql<_>>()?;
     for (job, kind, file, src, dst) in jobs {
         let there = |p: &str| fs::symlink_metadata(p).is_ok();
@@ -297,7 +303,7 @@ pub fn recover(db: &Connection) -> Sql<()> {
                 let _ = fs::remove_file(part_of(Path::new(d)));
                 let ok = !there(&src) && there(d);
                 if ok && let Some(h) = home_of(db, Path::new(d))? {
-                    place(db, file, Path::new(d), h)?;
+                    place(db, cache, file, Path::new(d), h)?;
                 }
                 ok
             }

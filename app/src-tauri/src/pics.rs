@@ -101,6 +101,10 @@ fn kept(dir: &Path, id: i64, stamp: i64) -> PathBuf {
     dir.join(format!("{:02x}", id & 255)).join(format!("{id}-{stamp}.jpg"))
 }
 
+pub fn restamp(dir: &Path, id: i64, old: i64, new: i64) {
+    let _ = fs::rename(kept(dir, id, old), kept(dir, id, new));
+}
+
 pub fn forget(dir: &Path, id: i64, stamp: i64) {
     let _ = fs::remove_file(kept(dir, id, stamp));
 }

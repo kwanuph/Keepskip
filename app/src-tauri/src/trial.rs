@@ -124,6 +124,21 @@ fn changed_files_stay() {
     assert!(from.join("a.jpg").exists());
 }
 
+/// 외장 드라이브는 고친 때를 거칠게 적는다. 옮긴 뒤에 다시 읽은 값으로 기록을 맞추는지 본다
+#[test]
+fn coarse_clock() {
+    let b = bench("clock");
+    let from = b.dir.join("사진");
+    picture(&from.join("a.jpg"), 1);
+    let s = b.connect(&from);
+    b.read(s);
+    let id = b.id("a.jpg");
+    b.keep.db.lock().unwrap().execute("update file set mtime = mtime + 1500 where id = ?", [id]).unwrap();
+    files::place(&b.keep.db.lock().unwrap(), &b.keep.cache, id, &from.join("a.jpg"), s).unwrap();
+    let list = serde_json::from_value::<Vec<files::Move>>(serde_json::json!([{ "id": id, "folder": "여행" }])).unwrap();
+    assert!(files::relocate(&b.keep, &b.dir.join("Keepskip"), &list, &|_| {}).unwrap().list[0].ok);
+}
+
 /// Mac에서만 되는 것. 휴지통으로 보낸 샘플은 다시 지운다
 #[cfg(target_os = "macos")]
 mod mac {
@@ -189,41 +204,68 @@ mod mac {
         println!("드라이브 {:?}\n클라우드 {:?}\n맞춰지는 폴더 {:?}\n스크린샷 {:?}", os::drives(), os::clouds(), os::synced(), os::screenshots());
     }
 
-    /// 외장 드라이브 대신 디스크 이미지를 연결한다. 다른 드라이브로 옮기고, 되돌리고, 지운다
-    #[test]
-    fn other_drives() {
-        for (n, fs_name) in ["ExFAT", "HFS+", "APFS"].into_iter().enumerate() {
-            let b = bench(&format!("drive{n}"));
-            let (dmg, vol) = (b.dir.join("d.dmg"), format!("KSTEST{n}"));
-            sh("hdiutil", &["create", "-size", "40m", "-fs", fs_name, "-volname", &vol, dmg.to_str().unwrap()]);
-            sh("hdiutil", &["attach", "-nobrowse", dmg.to_str().unwrap()]);
-            let at = PathBuf::from("/Volumes").join(&vol);
-            let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                assert!(os::drives().iter().any(|d| d.1 == vol));
-                let from = b.dir.join("사진");
-                picture(&from.join("제주.jpg"), 10);
-                let s = b.connect(&from);
-                b.read(s);
-                let before = tree(&from);
-                let list = serde_json::json!([{ "id": b.id("제주.jpg"), "folder": "여행" }]);
-                let m = files::relocate(&b.keep, &at.join("Keepskip"), &serde_json::from_value::<Vec<files::Move>>(list).unwrap(), &|_| {}).unwrap();
-                assert!(m.list[0].ok, "{fs_name} 옮기기 {:?}", m.list[0].why);
-                assert_eq!(fs::read(at.join("Keepskip/여행/제주.jpg")).unwrap(), before[0].1);
-                assert!(tree(&from).is_empty());
-                let u = files::undo(&b.keep, m.batch).unwrap();
-                assert!(u[0].ok, "{fs_name} 되돌리기 {:?}", u[0].why);
-                assert_eq!(fs::read(&before[0].0).unwrap(), before[0].1);
-                let (x, y) = (at.join("x.txt"), at.join("y.txt"));
-                fs::write(&x, "하나").unwrap();
-                fs::write(&y, "둘").unwrap();
-                assert!(os::rename_new(&x, &y).is_err(), "{fs_name} 덮어씀");
-                assert_eq!(fs::read_to_string(&y).unwrap(), "둘");
-                println!("{fs_name} 휴지통 {:?}", os::trash(&x));
-            }));
-            let _ = Command::new("hdiutil").args(["detach", "-force", at.to_str().unwrap()]).output();
-            if let Err(e) = run {
-                std::panic::resume_unwind(e);
-            }
+    /// 외장 드라이브 대신 디스크 이미지를 연결한다. 옮기고, 드라이브를 뺐다가 다시 꽂고, 되돌리고 지운다
+    fn other_drive(fs_name: &str, vol: &str) {
+        let b = bench(vol);
+        let (dmg, at) = (b.dir.join("d.dmg"), PathBuf::from("/Volumes").join(vol));
+        let dmg = dmg.to_str().unwrap();
+        let off = || Command::new("hdiutil").args(["detach", "-force", at.to_str().unwrap()]).output();
+        sh("hdiutil", &["create", "-size", "64m", "-fs", fs_name, "-volname", vol, dmg]);
+        sh("hdiutil", &["attach", "-nobrowse", dmg]);
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            assert!(os::drives().iter().any(|d| d.1 == vol));
+            let from = b.dir.join("사진");
+            picture(&from.join("제주.jpg"), 10);
+            picture(&from.join("통영.jpg"), 60);
+            let s = b.connect(&from);
+            b.read(s);
+            let before = tree(&from);
+            let list = serde_json::json!([{ "id": b.id("제주.jpg"), "folder": "여행" }, { "id": b.id("통영.jpg"), "folder": "여행" }]);
+            let m = files::relocate(&b.keep, &at.join("Keepskip"), &serde_json::from_value::<Vec<files::Move>>(list).unwrap(), &|_| {}).unwrap();
+            assert!(m.list.iter().all(|d| d.ok), "옮기기 {:?} {:?}", m.list[0].why, m.list[1].why);
+            assert!(tree(&from).is_empty());
+            off().unwrap();
+            assert!(!at.exists());
+            sh("hdiutil", &["attach", "-nobrowse", dmg]);
+            let d = files::delete(&b.keep, &[b.id("통영.jpg")], false, &|_| {}).unwrap();
+            println!("{fs_name} 지우기 {:?}", d[0].why);
+            assert!(matches!(d[0].why, None | Some("nobin")), "지우기 {:?}", d[0].why);
+            let u = files::undo(&b.keep, m.batch).unwrap();
+            let back = u.iter().find(|d| d.id == b.id("제주.jpg")).unwrap();
+            assert!(back.ok, "되돌리기 {:?}", back.why);
+            let (old, new) = (before.iter().find(|f| f.0.ends_with("제주.jpg")).unwrap(), tree(&from).into_iter().find(|f| f.0.ends_with("제주.jpg")).unwrap());
+            assert!(old.0 == new.0 && old.1 == new.1);
+            let gap = old.2.duration_since(new.2).unwrap_or_else(|e| e.duration());
+            assert!(gap.as_millis() <= 2000, "고친 때 {gap:?}");
+            let (x, y) = (at.join("x.txt"), at.join("y.txt"));
+            fs::write(&x, "하나").unwrap();
+            fs::write(&y, "둘").unwrap();
+            assert!(os::rename_new(&x, &y).is_err(), "덮어씀");
+            assert_eq!(fs::read_to_string(&y).unwrap(), "둘");
+        }));
+        let _ = off();
+        if let Err(e) = run {
+            std::panic::resume_unwind(e);
         }
+    }
+
+    #[test]
+    fn drive_exfat() {
+        other_drive("ExFAT", "KSTEST1");
+    }
+
+    #[test]
+    fn drive_fat32() {
+        other_drive("FAT32", "KSTEST2");
+    }
+
+    #[test]
+    fn drive_hfs() {
+        other_drive("HFS+", "KSTEST3");
+    }
+
+    #[test]
+    fn drive_apfs() {
+        other_drive("APFS", "KSTEST4");
     }
 }
