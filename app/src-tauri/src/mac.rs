@@ -119,10 +119,11 @@ pub fn trash(path: &Path) -> Result<Option<PathBuf>, &'static str> {
     let mut to: Option<Retained<NSURL>> = None;
     let mut go = |p: &Path| Ok::<_, &'static str>(NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&*url(p).ok_or("busy")?, Some(&mut to)));
     let mut res = go(path)?;
-    // FAT32에서는 자모를 합친 이름으로 먼저 연 파일을 휴지통이 찾지 못한다. 드라이브가 보여 주는 이름으로 다시 부르면 된다
+    // FAT32에서는 자모를 합친 이름으로 먼저 연 파일을 휴지통이 찾지 못한다. 합친 이름에서 드라이브가 보여 주는 이름으로 바꿔 부르면 된다. 저장된 이름은 그대로다
     if res.as_ref().is_err_and(|e| e.code() == NO_FILE) && apart(path) && fs::symlink_metadata(path).is_ok() {
-        let own = path.with_file_name(crate::scan::split(&path.file_name().unwrap_or_default().to_string_lossy()));
-        if fs::rename(path, &own).is_ok() {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let (one, own) = (path.with_file_name(crate::scan::joined(&name)), path.with_file_name(crate::scan::split(&name)));
+        if fs::rename(&one, &own).is_ok() {
             res = go(&own)?;
         }
     }
