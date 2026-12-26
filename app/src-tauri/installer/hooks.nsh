@@ -1,0 +1,2 @@
+!define MUI_DIRECTORYPAGE_TEXT_TOP "$(dirTop)"
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "$(unTop)"

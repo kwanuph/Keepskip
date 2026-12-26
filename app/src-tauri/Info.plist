@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ko</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>데스크탑에 있는 사진과 문서를 정리하는 데 사용합니다.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>문서 폴더에 있는 사진과 문서를 정리하는 데 사용합니다.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>다운로드 폴더에 있는 사진과 문서를 정리하는 데 사용합니다.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>외장 드라이브에 있는 사진과 문서를 정리하는 데 사용합니다.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>네트워크 드라이브에 있는 사진과 문서를 정리하는 데 사용합니다.</string>
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>클라우드 폴더에 있는 사진과 문서를 정리하는 데 사용합니다.</string>
+</dict>
+</plist>

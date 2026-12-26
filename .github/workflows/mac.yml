@@ -1,0 +1,55 @@
+# Mac 앱을 GitHub의 Mac 컴퓨터에서 시험하고 만든다. 손으로 눌렀을 때만 돈다
+name: mac
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency: mac
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup update stable --no-self-update && rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: npm ci
+      - run: node ui/build.mjs
+      - name: 샘플 파일로 시험
+        run: cargo test --lib -- --nocapture --test-threads=1
+        working-directory: app/src-tauri
+      - run: npx tauri build --target universal-apple-darwin --bundles app,dmg
+      - name: 서명과 구조 확인
+        run: |
+          cd src-tauri/target/universal-apple-darwin/release/bundle
+          codesign --verify --deep --strict --verbose=2 macos/Keepskip.app
+          lipo -archs macos/Keepskip.app/Contents/MacOS/keepskip
+          plutil -p macos/Keepskip.app/Contents/Info.plist
+          ls -la dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Keepskip-mac
+          path: app/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          retention-days: 7
+      - name: 샘플 사진으로 앱을 열어 화면 찍기
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          h="$RUNNER_TEMP/home"; s="$RUNNER_TEMP/look"; mkdir -p "$s" "$RUNNER_TEMP/data" "$h/Pictures/여름" "$h/Downloads" "$h/Desktop" "$h/Documents"
+          i=0; for f in ui/demo/photo-*.webp ui/demo/video-*.webp; do i=$((i+1)); sips -s format jpeg "$f" --out "$h/Pictures/여름/IMG_2026081$((i%8))_1$((i%6))2030.jpg" >/dev/null; sips -s format heic "$f" --out "$h/Downloads/IMG_10$i.heic" >/dev/null; done
+          printf '장보기\n\n우유, 달걀, 식빵, 사과, 양파, 두부, 참기름, 간장, 세제, 휴지' > "$h/Documents/장보기.txt"
+          KEEPSKIP_HOME="$h" KEEPSKIP_DATA="$RUNNER_TEMP/data" src-tauri/target/universal-apple-darwin/release/bundle/macos/Keepskip.app/Contents/MacOS/keepskip > "$s/log.txt" 2>&1 &
+          pid=$!; sleep 8
+          osascript -l JavaScript ../.github/look.js $pid "$s" 다음 불러오기 '정리 시작' '새 폴더' || screencapture -x "$s/x.png"
+          kill -0 $pid && echo "앱이 켜져 있음"; cat "$s/log.txt"; kill $pid
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look
+          path: ${{ runner.temp }}/look
+          if-no-files-found: ignore
+          retention-days: 7
