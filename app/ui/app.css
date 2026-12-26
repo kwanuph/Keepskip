@@ -184,6 +184,8 @@ button:focus-visible { outline: 2.5px solid #2f6bff; outline-offset: 3px; }
 .pan[data-view=sort] .ask { padding: 6px 8px 10px; }
 .pan .ev { width: 100%; gap: 6px; }
 .pan .ev .th { flex: 1; max-width: 33%; height: auto; aspect-ratio: 1; border-radius: 9px; }
+.pan .card.lean .ev .th { max-width: calc(25% - 4.5px); }
+.pan .card.bare .ev { display: none; }
 .pan[data-view=sort] .row .btn { flex: 1; height: 52px; padding: 0 12px; }
 .pan[data-view=sort] .row .pri { flex: 1.35; }
 .pan[data-view=sort] .facts { padding: 4px 8px 14px; margin-bottom: 10px; }

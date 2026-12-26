@@ -5,7 +5,7 @@ function run([pid, dir, ...steps]) {
   const SE = Application('System Events'), app = SE.processes.whose({ unixId: Number(pid) })[0], log = [];
   const shot = n => me.doShellScript(`screencapture -x '${dir}/${n}.png'`), read = f => { try { return String(f() || ''); } catch { return ''; } };
   const walk = (e, see, d = 0) => { if (see(e) || d > 30) return true; let l = []; try { l = e.uiElements(); } catch {} return l.some(c => walk(c, see, d + 1)); };
-  const title = e => [() => e.title(), () => e.description(), () => e.name()].map(read).find(Boolean) || '', isBtn = e => read(() => e.role()) === 'AXButton';
+  const title = e => [() => e.title(), () => e.description(), () => e.name()].map(read).find(Boolean) || '', isBtn = e => ['AXButton', 'AXCheckBox'].includes(read(() => e.role()));
   const find = (name, last) => { let hit = null; walk(app.windows[0], e => { if (isBtn(e) && title(e).includes(name)) { hit = e; return !last; } return false; }); return hit; };
   app.frontmost = true; delay(1); shot('00');
   steps.forEach((step, i) => {
