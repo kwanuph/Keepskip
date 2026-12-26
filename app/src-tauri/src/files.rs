@@ -126,14 +126,14 @@ pub fn dir_name(s: &str) -> String {
     if s.is_empty() || taken { format!("폴더 {s}").trim().to_string() } else { s.to_string() }
 }
 
-/// 옮길 곳에 같은 이름이 있으면 뒤에 번호를 붙인다. 함께 다니는 파일은 같은 이름을 쓴다
-fn free(dir: &Path, list: &[Row]) -> Vec<PathBuf> {
+/// 옮길 곳에 같은 이름이 있으면 뒤에 번호를 붙인다. 함께 다니는 파일은 같은 이름을 쓴다. `form`은 드라이브에 맞춘 이름을 돌려준다
+fn free(dir: &Path, list: &[Row], form: &dyn Fn(String) -> String) -> Vec<PathBuf> {
     let mut n = 1;
     loop {
         let l: Vec<PathBuf> = list.iter().map(|r| {
             let stem = r.path.file_stem().unwrap_or_default().to_string_lossy();
             let ext = r.path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-            dir.join(if n == 1 { format!("{stem}{ext}") } else { format!("{stem} ({n}){ext}") })
+            dir.join(form(if n == 1 { format!("{stem}{ext}") } else { format!("{stem} ({n}){ext}") }))
         }).collect();
         if l.iter().all(|p| fs::symlink_metadata(p).is_err()) {
             return l;
@@ -202,9 +202,11 @@ pub fn relocate(keep: &Keep, root: &Path, list: &[Move], tell: &dyn Fn(usize)) -
         db.execute("insert into source (path, name, root) values (?, 'Keepskip', 1) on conflict (path) do nothing", [&path]).map_err(fail)?;
         db.query_row("select id from source where path = ?", [&path], |r| r.get::<_, i64>(0)).map_err(fail)?
     };
+    let apart = os::apart(root);
+    let form = |s: String| if apart { scan::split(&s) } else { s };
     let mut out = Vec::new();
     for (n, m) in list.iter().enumerate() {
-        let dir = root.join(dir_name(&m.folder));
+        let dir = root.join(form(dir_name(&m.folder)));
         let all = rows(&keep.db.lock().unwrap(), m.id).map_err(fail)?;
         let mut why = if all.is_empty() { Some("gone") } else { all.iter().find_map(|r| check(r).err()) };
         let fresh = !dir.exists();
@@ -212,7 +214,7 @@ pub fn relocate(keep: &Keep, root: &Path, list: &[Move], tell: &dyn Fn(usize)) -
             why = Some("busy");
         }
         if why.is_none() {
-            let to = free(&dir, &all);
+            let to = free(&dir, &all, &form);
             let mut done: Vec<(&Row, &PathBuf, i64)> = Vec::new();
             for (r, to) in all.iter().zip(&to) {
                 let db = keep.db.lock().unwrap();

@@ -47,6 +47,10 @@ pub fn joined(s: &str) -> String {
     s.nfc().collect()
 }
 
+pub fn split(s: &str) -> String {
+    s.nfd().collect()
+}
+
 pub fn ext(p: &str) -> String {
     Path::new(p).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase()
 }

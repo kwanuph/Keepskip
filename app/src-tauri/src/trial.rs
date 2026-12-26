@@ -217,21 +217,27 @@ mod mac {
             let from = b.dir.join("사진");
             picture(&from.join("제주.jpg"), 10);
             picture(&from.join("통영.jpg"), 60);
+            picture(&from.join("부산.jpg"), 120);
             let s = b.connect(&from);
             b.read(s);
             let before = tree(&from);
-            let list = serde_json::json!([{ "id": b.id("제주.jpg"), "folder": "여행" }, { "id": b.id("통영.jpg"), "folder": "여행" }]);
+            let list = serde_json::json!([{ "id": b.id("제주.jpg"), "folder": "여행" }, { "id": b.id("통영.jpg"), "folder": "여행" }, { "id": b.id("부산.jpg"), "folder": "여행" }]);
             let m = files::relocate(&b.keep, &at.join("Keepskip"), &serde_json::from_value::<Vec<files::Move>>(list).unwrap(), &|_| {}).unwrap();
-            assert!(m.list.iter().all(|d| d.ok), "옮기기 {:?} {:?}", m.list[0].why, m.list[1].why);
+            assert!(m.list.iter().all(|d| d.ok), "옮기기 {:?}", m.list.iter().map(|d| d.why).collect::<Vec<_>>());
             assert!(tree(&from).is_empty());
             off().unwrap();
             assert!(!at.exists());
             sh("hdiutil", &["attach", "-nobrowse", dmg]);
-            let d = files::delete(&b.keep, &[b.id("통영.jpg")], false, &|_| {}).unwrap();
-            println!("{fs_name} 지우기 {:?}", d[0].why);
-            assert!(matches!(d[0].why, None | Some("nobin")), "지우기 {:?}", d[0].why);
+            // 다른 프로그램이 자모를 합친 이름으로 먼저 연 파일도 지울 수 있어야 한다
+            fs::symlink_metadata(at.join("Keepskip/여행/통영.jpg")).unwrap();
+            let d = files::delete(&b.keep, &[b.id("통영.jpg"), b.id("부산.jpg")], false, &|_| {}).unwrap();
+            assert!(d.iter().all(|d| d.ok), "지우기 {:?}", d.iter().map(|d| d.why).collect::<Vec<_>>());
+            // 옮겨 담은 폴더를 저장 위치로 고쳐 읽어도 같은 파일이 둘로 보이지 않아야 한다
+            let r = { let db = b.keep.db.lock().unwrap(); db.execute("update source set root = 0", []).unwrap(); db.query_row("select id from source where path like '/Volumes/%'", [], |r| r.get(0)).unwrap() };
+            assert_eq!((b.read(r), b.items().len()), (0, 1), "옮긴 파일을 새 파일로 봄");
+            let jeju = b.id("제주.jpg");
             let u = files::undo(&b.keep, m.batch).unwrap();
-            let back = u.iter().find(|d| d.id == b.id("제주.jpg")).unwrap();
+            let back = u.iter().find(|d| d.id == jeju).unwrap();
             assert!(back.ok, "되돌리기 {:?}", back.why);
             let (old, new) = (before.iter().find(|f| f.0.ends_with("제주.jpg")).unwrap(), tree(&from).into_iter().find(|f| f.0.ends_with("제주.jpg")).unwrap());
             assert!(old.0 == new.0 && old.1 == new.1);

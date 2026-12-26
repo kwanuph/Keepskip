@@ -23,6 +23,7 @@ const SF_DATALESS: u32 = 0x4000_0000;
 const RENAME_EXCL: u32 = 4;
 const MNT_LOCAL: u32 = 0x1000;
 const NO_TRASH: isize = 3328; // NSFeatureUnsupportedError
+const NO_FILE: isize = 4; // NSFileNoSuchFileError
 
 pub const NAME: &str = "Mac";
 pub const MANAGER: &str = "Finder";
@@ -115,11 +116,25 @@ pub fn page(path: &Path, n: u32, size: u32) -> Option<RgbImage> {
 
 /// 휴지통으로 보낸다. 휴지통이 없는 곳의 파일은 지우지 않고 "nobin"을 돌려준다
 pub fn trash(path: &Path) -> Result<Option<PathBuf>, &'static str> {
-    let mut to = None;
-    match NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&*url(path).ok_or("busy")?, Some(&mut to)) {
-        Ok(()) => Ok(to.and_then(|u: Retained<NSURL>| u.path()).map(|p| PathBuf::from(p.to_string()))),
+    let mut to: Option<Retained<NSURL>> = None;
+    let mut go = |p: &Path| Ok::<_, &'static str>(NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&*url(p).ok_or("busy")?, Some(&mut to)));
+    let mut res = go(path)?;
+    // FAT32에서는 자모를 합친 이름으로 먼저 연 파일을 휴지통이 찾지 못한다. 드라이브가 보여 주는 이름으로 다시 부르면 된다
+    if res.as_ref().is_err_and(|e| e.code() == NO_FILE) && apart(path) && fs::symlink_metadata(path).is_ok() {
+        let own = path.with_file_name(crate::scan::split(&path.file_name().unwrap_or_default().to_string_lossy()));
+        if fs::rename(path, &own).is_ok() {
+            res = go(&own)?;
+        }
+    }
+    match res {
+        Ok(()) => Ok(to.and_then(|u| u.path()).map(|p| PathBuf::from(p.to_string()))),
         Err(e) if e.code() == NO_TRASH => Err("nobin"),
-        Err(_) => Err("busy"),
+        Err(e) => {
+            if cfg!(debug_assertions) {
+                eprintln!("휴지통 {} {e:?}", path.display());
+            }
+            Err("busy")
+        }
     }
 }
 
@@ -127,10 +142,19 @@ fn bytes(p: &Path) -> io::Result<CString> {
     Ok(CString::new(p.as_os_str().as_bytes())?)
 }
 
-fn near(p: &Path) -> bool {
-    let Ok(c) = bytes(p) else { return false };
+fn volume(p: &Path) -> Option<libc::statfs> {
+    let c = bytes(p).ok()?;
     let mut s = std::mem::MaybeUninit::<libc::statfs>::zeroed();
-    unsafe { libc::statfs(c.as_ptr(), s.as_mut_ptr()) == 0 && s.assume_init().f_flags & MNT_LOCAL != 0 }
+    unsafe { (libc::statfs(c.as_ptr(), s.as_mut_ptr()) == 0).then(|| s.assume_init()) }
+}
+
+fn near(p: &Path) -> bool {
+    volume(p).is_some_and(|v| v.f_flags & MNT_LOCAL != 0)
+}
+
+/// 한글 이름의 자모를 풀어서 보여 주는 드라이브인지. 여기에는 이름을 풀어서 만들어야, 나중에 읽은 이름과 같다
+pub fn apart(p: &Path) -> bool {
+    volume(p).is_some_and(|v| ["msdos", "exfat", "hfs"].contains(&unsafe { std::ffi::CStr::from_ptr(v.f_fstypename.as_ptr()) }.to_str().unwrap_or("")))
 }
 
 /// 이 파일이 있는 드라이브에 휴지통이 있는지. 네트워크 드라이브에는 없다

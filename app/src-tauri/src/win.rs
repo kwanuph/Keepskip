@@ -193,6 +193,11 @@ pub fn has_bin(p: &Path) -> bool {
     volume(p).is_some_and(|v| unsafe { GetDriveTypeW(PCWSTR(v.as_ptr())) } == DRIVE_FIXED)
 }
 
+/// 한글 이름의 자모를 풀어서 보여 주는 드라이브인지. Windows에는 없다
+pub fn apart(_: &Path) -> bool {
+    false
+}
+
 /// 이름을 바꾸듯 옮긴다. 같은 이름이 있으면 덮어쓰지 않고 실패한다
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     unsafe { MoveFileExW(PCWSTR(wide(from).as_ptr()), PCWSTR(wide(to).as_ptr()), MOVEFILE_WRITE_THROUGH) }.map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xffff))
