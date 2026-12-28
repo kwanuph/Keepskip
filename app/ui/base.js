@@ -19,8 +19,8 @@ if (WIN) {
   const told = k => (k === 'big' || k === 'small' ? big(k === 'big') : (max.classList.toggle('over', k !== 'out'), max.classList.toggle('down', k === 'down'))), r = max.getBoundingClientRect(); call('cover', { at: [innerWidth - r.right, r.width, r.height], tell: heard(told) }).then(big).catch(console.error);
   row.addEventListener('mousedown', e => e.preventDefault()); // 누르고 있던 자리의 초점을 그대로 둔다
   row.addEventListener('click', e => { const b = e.target.closest('[data-win]'); if (b) call('chrome', { act: b.dataset.win }).catch(console.error); });
-  // 윗줄의 빈 곳으로 창을 옮긴다. CSS의 app-region은 화면이 바뀔 때 WebView2와 앱이 서로 기다리다 멈추게 해서 쓰지 않는다. 크게 연 사진의 윗부분은 얇게만 쓴다
-  const bar = e => e.clientY < ($('.stage[data-view=one]', document) && e.clientX > 200 && e.clientX < innerWidth - 200 ? 34 : 72) && !e.target.closest?.('button, input, .card, .flow, .toast, .find label, .sheet > *'), ask = act => call('chrome', { act }).catch(console.error); let held = null;
+  // 윗줄의 빈 곳으로 창을 옮긴다. CSS의 app-region은 화면이 바뀔 때 WebView2와 앱이 서로 기다리다 멈추게 해서 쓰지 않는다
+  const bar = e => e.clientY < 72 && !e.target.closest?.('button, input, .card, .flow, .toast, .find label, .sheet > *'), ask = act => call('chrome', { act }).catch(console.error); let held = null;
   addEventListener('pointerdown', e => { held = null; if (e.pointerType !== 'mouse' || e.button || !bar(e)) return; e.stopPropagation(); held = [e.screenX, e.screenY]; }, true);
   addEventListener('pointermove', e => { if (held && e.buttons & 1 && Math.hypot(e.screenX - held[0], e.screenY - held[1]) > 3) { held = null; ask('drag'); } }, true);
   addEventListener('pointerup', () => { held = null; }, true); addEventListener('dblclick', e => { if (bar(e)) ask('max'); }, true); addEventListener('contextmenu', e => { if (bar(e)) ask('menu'); }, true);
@@ -31,7 +31,7 @@ if (WIN) {
 // items: 모든 항목. 연사는 대표(shots의 첫 장)만 세고 나머지는 lead로 대표를 가리킨다
 // 한 항목을 여러 폴더에 담으면 refs에 폴더마다 짝을 둔다. 짝은 ref로 원래 항목을 가리킨다
 const items = [], byItem = new Map(), groups = [], byId = {}, sources = [], srcs = [], B = { places: [], root: '', os: 'win' };
-const S = { view: 'all', g: null, p: null, q: [], list: [], i: 0, back: 'all', src: null, word: '', hov: null, hovp: null, seq: 0, ver: 0, listV: 0, scroll: 0, max: 0, sv: 0, yx: 0, mx: 0, my: 0, px: -1e4, py: -1e4, pull: null, drop: null, info: false, dox: 0, cardH: 0, mode: 'one', kd: 0, cur: null, wall: [], wallV: 0, sel: new Set(), off: new Set(), wy: 0, wmax: 0, burst: null, sh: new Set(), n: 0, nb: 0, sink: null, heap: [], past: [], pk: new Set(['photo']), term: 'all' };
+const S = { view: 'all', g: null, p: null, q: [], list: [], i: 0, back: 'all', src: null, word: '', hov: null, hovp: null, seq: 0, ver: 0, listV: 0, scroll: 0, max: 0, sv: 0, yx: 0, mx: 0, my: 0, px: -1e4, py: -1e4, pull: null, drop: null, info: false, dox: 0, mode: 'one', kd: 0, cur: null, wall: [], wallV: 0, sel: new Set(), off: new Set(), wy: 0, wmax: 0, burst: null, sh: new Set(), n: 0, nb: 0, sink: null, heap: [], past: [], pk: new Set(['photo']), term: 'all' };
 const KIND = { photo: '사진', video: '동영상', shot: '스크린샷', doc: '문서', voice: '녹음', memo: '메모' }, DOCS = { pdf: 'PDF', hwp: '한글 문서', hwpx: '한글 문서', xls: '표', xlsx: '표', csv: '표', numbers: '표', ppt: '발표 자료', pptx: '발표 자료', key: '발표 자료' };
 const SORTS = [['사진', 'photo video'], ['스크린샷', 'shot'], ['문서', 'doc'], ['메모', 'memo'], ['녹음', 'voice']].map(([name, k]) => ({ name, has: new Set(k.split(' ')) }));
 const pic = p => p.kind === 'photo' || p.kind === 'video' || p.kind === 'shot', doc = p => !pic(p), drawn1 = p => p.bad || p.kind === 'memo' || p.kind === 'voice' || p.kind === 'doc' && p.ext !== 'pdf'; // drawn1: 앱이 직접 그리는 항목
