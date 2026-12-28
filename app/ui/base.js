@@ -11,6 +11,22 @@ const nap = ms => new Promise(f => setTimeout(f, ms)), nowLocal = () => Date.now
 const { invoke, Channel } = window.__TAURI__.core, call = (name, args) => invoke(name, args), KS = navigator.userAgent.includes('Windows') ? 'http://ks.localhost' : 'ks://localhost';
 const heard = fn => { const c = new Channel(); c.onmessage = fn; return c; }; // 도중에 알려 주는 개수를 받는다
 
+/* ---------- Windows의 창 단추 ---------- */
+const WIN = navigator.userAgent.includes('Windows'); document.documentElement.classList.toggle('win', WIN);
+if (WIN) {
+  const row = $('.wins'), max = $('[data-win=max]', row), big = on => { max.setAttribute('aria-label', on ? '이전 크기로 복원' : '최대화'); $('use', max).setAttribute('href', on ? '#w2' : '#w1'); document.documentElement.classList.toggle('big', on); };
+  // 최대화 단추에는 Windows가 창 배치를 띄우도록 보이지 않는 창을 덮어 두었다. 마우스가 닿고 눌린 것은 그 창이 알려 준다
+  const told = k => (k === 'big' || k === 'small' ? big(k === 'big') : (max.classList.toggle('over', k !== 'out'), max.classList.toggle('down', k === 'down'))), r = max.getBoundingClientRect(); call('cover', { at: [innerWidth - r.right, r.width, r.height], tell: heard(told) }).then(big).catch(console.error);
+  row.addEventListener('mousedown', e => e.preventDefault()); // 누르고 있던 자리의 초점을 그대로 둔다
+  row.addEventListener('click', e => { const b = e.target.closest('[data-win]'); if (b) call('chrome', { act: b.dataset.win }).catch(console.error); });
+  // 윗줄의 빈 곳으로 창을 옮긴다. CSS의 app-region은 화면이 바뀔 때 WebView2와 앱이 서로 기다리다 멈추게 해서 쓰지 않는다. 크게 연 사진의 윗부분은 얇게만 쓴다
+  const bar = e => e.clientY < ($('.stage[data-view=one]', document) && e.clientX > 200 && e.clientX < innerWidth - 200 ? 34 : 72) && !e.target.closest?.('button, input, .card, .flow, .toast, .find label, .sheet > *'), ask = act => call('chrome', { act }).catch(console.error); let held = null;
+  addEventListener('pointerdown', e => { held = null; if (e.pointerType !== 'mouse' || e.button || !bar(e)) return; e.stopPropagation(); held = [e.screenX, e.screenY]; }, true);
+  addEventListener('pointermove', e => { if (held && e.buttons & 1 && Math.hypot(e.screenX - held[0], e.screenY - held[1]) > 3) { held = null; ask('drag'); } }, true);
+  addEventListener('pointerup', () => { held = null; }, true); addEventListener('dblclick', e => { if (bar(e)) ask('max'); }, true); addEventListener('contextmenu', e => { if (bar(e)) ask('menu'); }, true);
+  const near = () => document.documentElement.classList.toggle('away', !document.hasFocus()); addEventListener('focus', near); addEventListener('blur', near); near();
+}
+
 /* ---------- 자료 ---------- */
 // items: 모든 항목. 연사는 대표(shots의 첫 장)만 세고 나머지는 lead로 대표를 가리킨다
 // 한 항목을 여러 폴더에 담으면 refs에 폴더마다 짝을 둔다. 짝은 ref로 원래 항목을 가리킨다

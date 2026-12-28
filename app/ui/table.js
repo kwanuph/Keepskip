@@ -80,7 +80,7 @@ const MODE = [['one', '하나씩'], ['set', '묶어서'], ['kind', '종류별']]
 const dock = () => (S.view === 'sort' ? 172 : 0), base = () => dock() + 22; // base: 카드의 아래 끝
 function area() { // 항목이 놓이는 자리
   const sort = S.view === 'sort', wall = sort && S.mode === 'kind', side1 = Math.max(34, W * .1); if (S.burst) return { x0: pan && sort ? 34 : side1, x1: W - (pan && sort ? PAN + 58 : side1), y0: 118, y1: H - (pan && sort ? dock() + 22 : base() + S.cardH + 26) };
-  if (pan && sort) return { x0: 34, x1: W - PAN - 58, y0: wall ? 136 : 96, y1: H - dock() - 22 }; const side = wall || W < 1100 ? 60 : 210; return { x0: side, x1: W - side, y0: wall ? 146 : !sort ? 34 : 104, y1: H - base() - S.cardH - 26 };
+  if (pan && sort) return { x0: 34, x1: W - PAN - 58, y0: wall ? 136 : 96, y1: H - dock() - 22 }; const side = wall || W < 1100 ? 60 : 210; return { x0: side, x1: W - side, y0: wall ? 146 : !sort ? (B.os === 'win' && side < 200 ? 84 : 34) : 104, y1: H - base() - S.cardH - 26 };
 }
 const wide1 = p => (!drawn1(p) ? 1e9 : p.asp > 1.8 ? 600 : p.asp > 1.2 ? 500 : 430);
 function pack(list, w, h, gap, cap) { // 줄마다 길이가 비슷하게 나누고, 자리에 들어가는 가장 큰 높이를 쓴다

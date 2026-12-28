@@ -61,7 +61,7 @@ jobs:
           osascript -e 'tell application "Notes" to make new note with properties {body:"<div>통영</div><div>케이블카 아홉 시</div>"}' &
           open -n --env KEEPSKIP_HOME="$h" --env KEEPSKIP_DATA="$RUNNER_TEMP/data2" --stderr "$s/notes/log.txt" src-tauri/target/universal-apple-darwin/release/bundle/macos/Keepskip.app
           sleep 8; pid=$(pgrep -nx keepskip)
-          osascript -l JavaScript ../.github/look.js $pid "$s/notes" 'ask:^(OK|Allow|허용|확인)$' 메모 다음 불러오기 'ask:^(OK|Allow|허용|확인)$' '정리 시작' 지우기 닫기 '지울 항목' '개 지우기' 'last:개 지우기' || screencapture -x "$s/notes/end.png"
+          osascript -l JavaScript ../.github/look.js $pid "$s/notes" 'ask:^(OK|Allow|허용|확인)$' 메모 다음 불러오기 'ask:^(OK|Allow|허용|확인)$' '정리 시작' 지우기 '지울 항목' '개 지우기' 'last:개 지우기' || screencapture -x "$s/notes/end.png"
           (cd src-tauri && perl -e 'alarm 60; exec @ARGV' cargo test --lib apple_notes -- --ignored --nocapture) || echo "시험 프로그램에서는 읽지 못함"
           cat "$s/notes/log.txt"; kill $pid
       - uses: actions/upload-artifact@v4

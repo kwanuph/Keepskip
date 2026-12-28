@@ -1,4 +1,6 @@
 mod files;
+#[cfg(windows)]
+mod frame;
 mod look;
 mod notes;
 mod pics;
@@ -404,17 +406,33 @@ fn window(app: &tauri::App) -> tauri::Result<()> {
     let last: Option<(f64, f64, bool)> = store::get(&keep.db.lock().unwrap(), "window").and_then(|s| serde_json::from_str(&s).ok());
     let (w, h, max) = last.unwrap_or((1320., 860., false));
     let felt = store::get(&keep.db.lock().unwrap(), "icon").filter(|n| n != "acrylic");
-    let mut win = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-        .title("Keepskip")
-        .inner_size(w, h)
-        .min_inner_size(900., 560.)
-        .maximized(max)
-        .background_color(tauri::window::Color(244, 244, 245, 255))
-        .disable_drag_drop_handler();
-    if let Some(d) = own() {
-        win = win.data_directory(d.join("web"));
-    }
-    let win = win.build()?;
+    let make = || {
+        let mut win = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+            .title("Keepskip")
+            .inner_size(w, h)
+            .min_inner_size(900., 560.)
+            .maximized(max)
+            .background_color(tauri::window::Color(244, 244, 245, 255))
+            .disable_drag_drop_handler();
+        if let Some(d) = own() {
+            win = win.data_directory(d.join("web"));
+        }
+        #[cfg(windows)]
+        {
+            win = win.decorations(false).shadow(true);
+        }
+        win.build()
+    };
+    // 앱을 닫고 바로 다시 켜면 WebView2가 앞 화면을 정리하는 동안 거절한다(0x800700AA). 정리될 때까지 다시 연다
+    let mut tries = 0;
+    let win = loop {
+        match make() {
+            Ok(w) => break w,
+            Err(e) if tries == 40 => return Err(e),
+            Err(_) => tries += 1,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    };
     if last.is_none() {
         let _ = win.center();
     }
@@ -423,6 +441,10 @@ fn window(app: &tauri::App) -> tauri::Result<()> {
     }
     let me = win.clone();
     win.on_window_event(move |e| {
+        #[cfg(windows)]
+        if let WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } = e {
+            frame::place(&me);
+        }
         if let WindowEvent::CloseRequested { .. } = e {
             let max = me.is_maximized().unwrap_or(false);
             let k = me.scale_factor().unwrap_or(1.);
@@ -434,6 +456,29 @@ fn window(app: &tauri::App) -> tauri::Result<()> {
         }
     });
     Ok(())
+}
+
+/// 화면에 그린 창 단추가 부른다
+#[cfg(windows)]
+#[tauri::command]
+fn chrome(win: tauri::WebviewWindow, act: &str) -> Res<()> {
+    match act {
+        "drag" => win.start_dragging(),
+        "menu" => win.clone().run_on_main_thread(move || frame::menu(&win)),
+        "min" => win.minimize(),
+        "max" if frame::is_big(&win) => win.unmaximize(),
+        "max" => win.maximize(),
+        _ => win.close(),
+    }
+    .map_err(text)
+}
+
+/// 최대화 단추를 그린 자리를 받고, 지금 최대화되어 있는지 알린다
+#[cfg(windows)]
+#[tauri::command]
+fn cover(win: tauri::WebviewWindow, at: [f64; 3], tell: Channel<&'static str>) -> bool {
+    frame::cover(&win, at, tell);
+    frame::is_big(&win)
 }
 
 /// 화면 맨 위의 메뉴. 말은 macOS가 쓰는 것을 따른다
@@ -488,7 +533,7 @@ pub fn run() {
             window(app)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![boot, items, save, pick, connect, disconnect, sources, read, stop, delete, relocate, unmove, hide, pages, shape, icon, look, unlook, body, grep, open])
+        .invoke_handler(tauri::generate_handler![boot, items, save, pick, connect, disconnect, sources, read, stop, delete, relocate, unmove, hide, pages, shape, icon, look, unlook, body, grep, open, #[cfg(windows)] chrome, #[cfg(windows)] cover])
         .run(tauri::generate_context!())
         .expect("앱을 시작하지 못했습니다");
 }

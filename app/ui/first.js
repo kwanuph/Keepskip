@@ -42,7 +42,7 @@ const quit1 = () => { if (S.hunt) { S.hunt = null; call('unlook').catch(() => {}
 function pin(b) { const k = b.dataset.at1; S.hand.add(k); S.at.has(k) ? S.at.delete(k) : S.at.add(k); b.setAttribute('aria-pressed', S.at.has(k)); $('.two .pri', ui).outerHTML = go1(); }
 const OOPS = { auto: () => '시스템 설정의 개인정보 보호 및 보안에 있는 자동화에서 메모를 허용할 수 있습니다', off: () => '폴더를 찾을 수 없습니다', denied: () => (B.os === 'win' ? '이 폴더를 볼 권한이 없습니다' : '시스템 설정의 개인정보 보호 및 보안에서 허용할 수 있습니다') };
 function opening(count) {
-  const x = S.open && S.fs !== 'read' ? round('fend', '닫기', 'x') : '', logo = `<h1 class="brand still1"><span><i class="mk ${icon}"></i>${WORD}</span></h1>`, calm = S.fsWas === S.fs ? ' still' : ''; S.fsWas = S.fs;
+  const x = !S.open || S.fs === 'read' ? '' : B.os === 'win' && S.fs === 'where' ? exit1('fback') : exit1('fend'), logo = `<h1 class="brand still1"><span><i class="mk ${icon}"></i>${WORD}</span></h1>`, calm = S.fsWas === S.fs ? ' still' : ''; S.fsWas = S.fs;
   if (S.fs === 'what') return logo + big1('정리할 것 선택', '선택한 것만 찾습니다. 원본은 지금 있는 곳에 그대로 둡니다', ' name ask0') + x + `<div class="go">${btn('fnext', '다음', 1, !S.pk.size)}</div>`;
   if (S.fs === 'where') {
     const tips = [S.pk.has('memo') && 'txt와 md 파일, 그리고 Evernote, Notion, Google Keep에서 내보낸 파일을 메모로 읽습니다', S.pk.has('memo') && B.places.some(s => s.path === 'app:apple-notes') && 'Apple 메모를 처음 불러오면 macOS가 허용할지 묻습니다. 잠근 메모는 읽지 않습니다', B.places.some(s => s.cloud) && '온라인 전용 파일은 내려받지 않고 이름과 날짜만 읽습니다'].filter(Boolean);
