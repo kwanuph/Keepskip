@@ -6,7 +6,9 @@ const Q = {
   rot(q, v) { const [x, y, z, w] = q, tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]); return [v[0] + w * tx + y * tz - z * ty, v[1] + w * ty + z * tx - x * tz, v[2] + w * tz + x * ty - y * tx]; },
   slerp(a, b, t) { let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], s = 1; if (d < 0) { d = -d; s = -1; } let u = 1 - t, v = t; if (d < .9995) { const o = Math.acos(d), k = Math.sin(o); u = Math.sin((1 - t) * o) / k; v = Math.sin(t * o) / k; } const r = [0, 1, 2, 3].map(i => a[i] * u + b[i] * v * s), l = Math.hypot(...r); return r.map(k => k / l); },
 };
-function Engine(cv, count) {
+function Engine(seen, count) {
+  // On a Mac, draw on a separate canvas and copy each frame to the visible one. macOS 26 doesn't put a WebGL canvas on screen here, though it draws it correctly.
+  const cv = WIN ? seen : Object.assign(document.createElement('canvas'), { width: seen.width, height: seen.height }), out = WIN ? null : seen.getContext('2d');
   const gl = cv.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true }); if (!gl) return null;
   const VS = `#version 300 es
   in vec2 q; in vec4 A,B,C,D,E,G; uniform vec3 eye; uniform mat3 R; uniform vec4 P; uniform vec2 O; out vec2 l, uv; flat out vec4 d, m; flat out vec2 uz; flat out float lay, al; 
@@ -47,7 +49,8 @@ function Engine(cv, count) {
     tone(im) { small.drawImage(im, 0, 0, 8, 6); return tone(small); },
     film(t, v) { gl.activeTexture(gl.TEXTURE1); if (!t) { t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); } else gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v); return t; },
     big(im) { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 8); return t; }, drop: t => gl.deleteTexture(t),
-    begin() { n = 0; runs = []; },
+    begin() { n = 0; runs = []; if (out && (cv.width !== seen.width || cv.height !== seen.height)) { cv.width = seen.width; cv.height = seen.height; } },
+    show() { if (out) { out.globalCompositeOperation = 'copy'; out.drawImage(cv, 0, 0); } },
     shadow(p, ux, uy, w, h, rad, blur, a) { push(p, ux, uy, w, h, rad, a, 0, Math.max(blur, 1e-4), 1, NO, 0, 0, 0); }, folder(p, ux, uy, w, h, rad, a, c, gloss, tw, th) { push(p, ux, uy, w, h, rad, a, 0, gloss, 3, [0, 0, tw, th], c[0], c[1], c[2]); }, solid(p, ux, uy, w, h, rad, a, c, gloss = 0) { push(p, ux, uy, w, h, rad, a, 0, gloss, 2, NO, c[0], c[1], c[2]); },
     piece(p, ux, uy, w, h, rad, a, layer, uv, fog, edge, shade, hi, gloss = 0, side = 0) { // side: the slab's edge. Only uses the image's color, blurred.
       if (hi) runs.push([n, hi]); push(p, ux, uy, w, h, rad, a, layer, gloss, side * .25, uv, fog, edge, shade); },

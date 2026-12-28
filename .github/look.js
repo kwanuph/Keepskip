@@ -1,12 +1,12 @@
 // Presses buttons in a running app by name and takes a screenshot after each step. osascript -l JavaScript look.js <pid> <output folder> <step>...
-// Steps: a button name (one|other tries either), last:name (the last of several with that name), key:z (with Command), menu:name, ask:pattern (a button in a macOS prompt)
+// Steps: how a button's name starts (one|other tries either, *text matches anywhere in the name), last:name (the last of several with that name), key:z (with Command), menu:name, ask:pattern (a button in a macOS prompt)
 function run([pid, dir, ...steps]) {
   const me = Application.currentApplication(); me.includeStandardAdditions = true;
   const SE = Application('System Events'), app = SE.processes.whose({ unixId: Number(pid) })[0], log = [];
   const shot = n => me.doShellScript(`screencapture -x '${dir}/${n}.png'`), read = f => { try { return String(f() || ''); } catch { return ''; } };
   const walk = (e, see, d = 0) => { if (see(e) || d > 30) return true; let l = []; try { l = e.uiElements(); } catch {} return l.some(c => walk(c, see, d + 1)); };
   const title = e => [() => e.title(), () => e.description(), () => e.name()].map(read).find(Boolean) || '', isBtn = e => ['AXButton', 'AXCheckBox'].includes(read(() => e.role()));
-  const find = (name, last) => { let hit = null; walk(app.windows[0], e => { if (isBtn(e) && name.split('|').some(n => title(e).includes(n))) { hit = e; return !last; } return false; }); return hit; };
+  const find = (name, last) => { let hit = null; walk(app.windows[0], e => { if (isBtn(e) && name.split('|').some(n => (n[0] === '*' ? title(e).includes(n.slice(1)) : title(e).startsWith(n)))) { hit = e; return !last; } return false; }); return hit; };
   app.frontmost = true; delay(1); shot('00');
   steps.forEach((step, i) => {
     const [, how, name] = /^(?:(last|key|menu|ask):)?(.*)$/.exec(step); let ok = true;
