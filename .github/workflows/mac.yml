@@ -45,12 +45,12 @@ jobs:
         timeout-minutes: 5
         run: |
           h="$RUNNER_TEMP/home"; s="$RUNNER_TEMP/look"; mkdir -p "$s" "$RUNNER_TEMP/data" "$h/Pictures/Summer" "$h/Downloads" "$h/Desktop" "$h/Documents"
-          i=0; for f in ui/load/*.webp ui/load/*.webp ui/load/*.webp; do i=$((i+1)); sips -s format jpeg "$f" --out "$h/Pictures/Summer/IMG_2026081$((i%8))_1$((i%6))2030.jpg" >/dev/null; sips -s format heic "$f" --out "$h/Downloads/IMG_10$i.heic" >/dev/null; done
+          i=0; for f in ui/load/*.webp ui/load/*.webp ui/load/*.webp; do i=$((i+1)); sips -s format jpeg -c $((690-i*40)) $((990-i*30)) "$f" --out "$h/Pictures/Summer/IMG_2026081$((i%8))_1$((i%6))2030.jpg" >/dev/null; sips -s format heic -c $((670-i*40)) $((900-i*50)) "$f" --out "$h/Downloads/IMG_10$i.heic" >/dev/null; done
           printf 'Groceries\n\nMilk, eggs, bread, apples, onions, basil, olive oil, dish soap' > "$h/Documents/Groceries.txt"
           KEEPSKIP_HOME="$h" KEEPSKIP_DATA="$RUNNER_TEMP/data" src-tauri/target/universal-apple-darwin/release/bundle/macos/Keepskip.app/Contents/MacOS/keepskip > "$s/log.txt" 2>&1 &
           pid=$!; sleep 8
           find "$h" -type f | sort > "$RUNNER_TEMP/before"
-          osascript -l JavaScript ../.github/look.js $pid "$s" Next 'Load files' 'Start sorting' 'Skip tutorial' Delete key:z Delete Delete Add Home 'To delete' Delete last:Delete || screencapture -x "$s/x.png"
+          osascript -l JavaScript ../.github/look.js $pid "$s" Next 'Load files' 'Start sorting' 'Skip tutorial' Delete key:z Delete Undo Delete Delete 'Create and add|Add to this folder' Home 'To delete|to delete' Delete last:Delete || screencapture -x "$s/x.png"
           find "$h" -type f | sort > "$RUNNER_TEMP/after"; echo "Files that are gone"; diff "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" || true
           kill -0 $pid && echo "The app is still running"; cat "$s/log.txt"; kill $pid
       - name: Make a sample note in Notes and read it in the app
@@ -61,7 +61,7 @@ jobs:
           osascript -e 'tell application "Notes" to make new note with properties {body:"<div>Lisbon</div><div>Tram at nine</div>"}' &
           open -n --env KEEPSKIP_HOME="$h" --env KEEPSKIP_DATA="$RUNNER_TEMP/data2" --stderr "$s/notes/log.txt" src-tauri/target/universal-apple-darwin/release/bundle/macos/Keepskip.app
           sleep 8; pid=$(pgrep -nx keepskip)
-          osascript -l JavaScript ../.github/look.js $pid "$s/notes" 'ask:^(OK|Allow)$' Notes Next 'Load files' 'ask:^(OK|Allow)$' 'Start sorting' Delete Home 'To delete' Delete last:Delete || screencapture -x "$s/notes/end.png"
+          osascript -l JavaScript ../.github/look.js $pid "$s/notes" 'ask:^(OK|Allow)$' Notes Next 'Load files' 'ask:^(OK|Allow)$' 'Start sorting' 'Skip tutorial' Delete Home 'To delete|to delete' Delete last:Delete || screencapture -x "$s/notes/end.png"
           (cd src-tauri && perl -e 'alarm 60; exec @ARGV' cargo test --lib apple_notes -- --ignored --nocapture) || echo "The test program could not read it"
           cat "$s/notes/log.txt"; kill $pid
       - uses: actions/upload-artifact@v4
