@@ -1,7 +1,7 @@
 //! Everything that touches an original file lives here. Deleting goes through the Recycle Bin or Trash, and every move is logged with where the file came from.
 //! Files whose contents changed since they were indexed are left alone.
 
-use crate::{Keep, os, pics, scan, store};
+use crate::{Keep, guard::Guard, os, pics, scan, store};
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, FileTimes};
@@ -13,7 +13,7 @@ use std::time::SystemTime;
 pub struct Done {
     pub id: i64,
     pub ok: bool,
-    /// Why it failed: gone (no file), changed (contents differ), cloud (not downloaded), nobin (no Recycle Bin), busy (in use by another program)
+    /// Why it failed: gone (no file), changed (contents differ), cloud (not downloaded), nobin (no Recycle Bin), busy (in use by another program), app (belongs to a program or project)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<&'static str>,
 }
@@ -23,19 +23,24 @@ struct Row {
     path: PathBuf,
     size: i64,
     mtime: i64,
+    /// The folder the user chose. Left out for the folder we move files into, which only holds the user's own.
+    root: Option<PathBuf>,
 }
 
 /// A file and the files that travel with it
 fn rows(db: &Connection, id: i64) -> Sql<Vec<Row>> {
-    db.prepare("select id, path, size, mtime from file where (id = ?1 or mate = ?1) and part is null order by id = ?1 desc")?
-        .query_map([id], |r| Ok(Row { id: r.get(0)?, path: PathBuf::from(r.get::<_, String>(1)?), size: r.get(2)?, mtime: r.get(3)? }))?.collect()
+    db.prepare("select f.id, f.path, f.size, f.mtime, s.path from file f left join source s on s.id = f.source and s.root = 0 where (f.id = ?1 or f.mate = ?1) and f.part is null order by f.id = ?1 desc")?
+        .query_map([id], |r| Ok(Row { id: r.get(0)?, path: PathBuf::from(r.get::<_, String>(1)?), size: r.get(2)?, mtime: r.get(3)?, root: r.get::<_, Option<String>>(4)?.map(PathBuf::from) }))?.collect()
 }
 
-/// Whether this is still the file we indexed
-fn check(r: &Row) -> Result<(), &'static str> {
+/// Whether this is still the file we indexed, and one the user can do without
+fn check(r: &Row, guard: &mut Guard) -> Result<(), &'static str> {
     let m = fs::symlink_metadata(&r.path).map_err(|_| "gone")?;
     if !m.is_file() {
         return Err("gone");
+    }
+    if r.root.as_ref().is_some_and(|d| guard.owned(&r.path, d)) {
+        return Err("app");
     }
     if os::online_only(&m) {
         return Err("cloud");
@@ -66,6 +71,7 @@ fn end(db: &Connection, job: i64, state: &str, dst: Option<&Path>) -> Sql<usize>
 pub fn delete(keep: &Keep, ids: &[i64], hard: bool, tell: &dyn Fn(usize)) -> Sql<Vec<Done>> {
     os::enter();
     let batch = now();
+    let mut guard = Guard::default();
     let mut out = Vec::new();
     for (n, id) in ids.iter().enumerate() {
         let list = rows(&keep.db.lock().unwrap(), *id)?;
@@ -73,7 +79,7 @@ pub fn delete(keep: &Keep, ids: &[i64], hard: bool, tell: &dyn Fn(usize)) -> Sql
         // Delete the companions first, so the photo survives if we get stuck halfway
         for r in list.iter().rev() {
             let main = r.id == *id;
-            let res = check(r).and_then(|_| {
+            let res = check(r, &mut guard).and_then(|_| {
                 if !hard {
                     return Ok(());
                 }
@@ -204,11 +210,12 @@ pub fn relocate(keep: &Keep, root: &Path, list: &[Move], tell: &dyn Fn(usize)) -
     };
     let apart = os::apart(root);
     let form = |s: String| if apart { scan::split(&s) } else { s };
+    let mut guard = Guard::default();
     let mut out = Vec::new();
     for (n, m) in list.iter().enumerate() {
         let dir = root.join(form(dir_name(&m.folder)));
         let all = rows(&keep.db.lock().unwrap(), m.id).map_err(fail)?;
-        let mut why = if all.is_empty() { Some("gone") } else { all.iter().find_map(|r| check(r).err()) };
+        let mut why = if all.is_empty() { Some("gone") } else { all.iter().find_map(|r| check(r, &mut guard).err()) };
         let fresh = !dir.exists();
         if why.is_none() && fs::create_dir_all(&dir).is_err() {
             why = Some("busy");
@@ -270,10 +277,10 @@ pub fn undo(keep: &Keep, batch: i64) -> Sql<Vec<Done>> {
     let mut out = Vec::new();
     for (job, id, src, dst, made) in jobs {
         let (src, dst) = (PathBuf::from(src), PathBuf::from(dst));
-        let row = keep.db.lock().unwrap().query_row("select size, mtime from file where id = ? and path = ?", params![id, dst.to_string_lossy()], |r| Ok(Row { id, path: dst.clone(), size: r.get(0)?, mtime: r.get(1)? })).optional()?;
+        let row = keep.db.lock().unwrap().query_row("select size, mtime from file where id = ? and path = ?", params![id, dst.to_string_lossy()], |r| Ok(Row { id, path: dst.clone(), size: r.get(0)?, mtime: r.get(1)?, root: None })).optional()?;
         let why = match row {
             None => Some("gone"),
-            Some(r) => check(&r).err().or_else(|| {
+            Some(r) => check(&r, &mut Guard::default()).err().or_else(|| {
                 let back = if let Some(d) = src.parent() { fs::create_dir_all(d) } else { Ok(()) };
                 back.and_then(|_| carry(&dst, &src)).err().map(|_| "busy")
             }),

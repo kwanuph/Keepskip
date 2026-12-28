@@ -1,6 +1,7 @@
 mod files;
 #[cfg(windows)]
 mod frame;
+mod guard;
 mod look;
 mod notes;
 mod pics;
@@ -163,6 +164,12 @@ fn connect(keep: State<Keep>, path: PathBuf, name: String) -> Res<i64> {
 #[tauri::command]
 fn sources(keep: State<Keep>) -> Res<Vec<store::Source>> {
     store::sources(&keep.db.lock().unwrap()).map_err(text)
+}
+
+/// Folders left out because a program or project uses them
+#[tauri::command]
+fn aside(keep: State<Keep>) -> Res<Vec<(i64, String, String)>> {
+    store::aside(&keep.db.lock().unwrap()).map_err(text)
 }
 
 /// Removes a source and everything found in it from the index
@@ -799,7 +806,7 @@ pub fn run() {
             window(app)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![boot, items, save, pick, connect, disconnect, sources, read, stop, delete, relocate, unmove, hide, pages, shape, icon, look, unlook, glance, body, grep, open, reveal, mode, zoom, usage, sweep, backup, restore, #[cfg(windows)] chrome, #[cfg(windows)] cover, #[cfg(windows)] spot, #[cfg(target_os = "macos")] words])
+        .invoke_handler(tauri::generate_handler![boot, items, save, pick, connect, disconnect, sources, aside, read, stop, delete, relocate, unmove, hide, pages, shape, icon, look, unlook, glance, body, grep, open, reveal, mode, zoom, usage, sweep, backup, restore, #[cfg(windows)] chrome, #[cfg(windows)] cover, #[cfg(windows)] spot, #[cfg(target_os = "macos")] words])
         .run(tauri::generate_context!())
         .expect("could not start the app");
 }

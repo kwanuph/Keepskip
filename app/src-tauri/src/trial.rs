@@ -431,3 +431,48 @@ fn back_up_and_restore() {
     assert_eq!(b.items(), was);
     assert_eq!(fs::read_dir(&b.dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains("restore")).count(), 0);
 }
+
+/// Files that programs and projects use are never listed, drop out if they were listed before, and can't be deleted or moved
+#[test]
+fn program_files_stay() {
+    let b = bench("owned");
+    let from = b.dir.join("Photos");
+    let mut n = 0;
+    let mut put = |p: &str| {
+        n += 1;
+        let p = from.join(p);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        if scan_ext(&p) == "jpg" { picture(&p, n) } else { fs::write(&p, format!("text {n}")).unwrap() }
+    };
+    for p in ["Trip/a.jpg", "Tool/skin/back.jpg", "site/logo.jpg", "Model/render.jpg", "Model/textures/wood.jpg", "article_files/ad.jpg", "My Games/Racer/car.jpg", "My Games/Racer/screenshots/win.jpg", "README.txt", "diary.txt"] {
+        put(p);
+    }
+    RgbImage::new(64, 64).save(from.join("small.png")).unwrap();
+    let names = || {
+        let mut l: Vec<String> = b.items().iter().map(|i| i["sp"][0]["n"].as_str().unwrap().to_string()).collect();
+        l.sort();
+        l
+    };
+    let s = b.connect(&from);
+    assert_eq!(b.read(s), 7); // The tool, the site and the web page have nothing yet that gives them away
+    assert_eq!(names(), ["a.jpg", "ad.jpg", "back.jpg", "diary.txt", "logo.jpg", "render.jpg", "win.jpg"]);
+    let (tool, page) = (b.id("back.jpg"), b.id("ad.jpg"));
+    put("Tool/core.dll");
+    put("site/package.json");
+    put("article.html");
+    let r = files::delete(&b.keep, &[tool, page], false, &|_| {}).unwrap();
+    assert!(r.iter().all(|d| d.why == Some("app")));
+    let list = serde_json::json!([{ "id": tool, "folder": "Trip" }]);
+    assert_eq!(files::relocate(&b.keep, &b.dir.join("Keepskip"), &serde_json::from_value::<Vec<files::Move>>(list).unwrap(), &|_| {}).unwrap().list[0].why, Some("app"));
+    assert!(from.join("Tool/skin/back.jpg").exists() && from.join("article_files/ad.jpg").exists());
+    b.read(s);
+    assert_eq!(names(), ["a.jpg", "diary.txt", "render.jpg", "win.jpg"]);
+    let mut left: Vec<String> = store::aside(&b.keep.db.lock().unwrap()).unwrap().into_iter().map(|(_, d, why)| format!("{} {why}", d.replace('\\', "/"))).collect();
+    left.sort();
+    assert_eq!(left, ["Model/textures parts", "Tool app", "article_files page", "site code"]);
+    assert_eq!(b.read(s), 0);
+}
+
+fn scan_ext(p: &Path) -> String {
+    crate::scan::ext(p.to_str().unwrap())
+}

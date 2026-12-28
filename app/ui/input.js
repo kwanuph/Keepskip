@@ -55,7 +55,7 @@ function inherit() { // The home screen's folders take over the loading slabs. W
   LOAD.give().forEach((o, j) => { const [i, k] = slots[j]; groups[i].in[k] = { t0: t0 + j * 40, d: 820, o }; });
 }
 function lay0(b, raw) { // Sets up the home screen from the saved index
-  const set = b.set; Object.assign(B, b); document.documentElement.classList.add(B.os); S.picks = set.picks || ''; S.shown = set.shown || S.picks; if (S.shown) S.pk = new Set(S.shown.split(' ')); S.term = set.term || 'all'; S.open = !!set.open; icon = ICONS[set.icon] ? set.icon : 'acrylic'; heed(set); S.mode = OPT.way; try { S.hot = JSON.parse(set.keys || '{}'); } catch { S.hot = {}; } S.real = new Set((set.real || '').split(' ').filter(Boolean).map(Number));
+  const set = b.set; Object.assign(B, b); document.documentElement.classList.add(B.os); S.picks = set.picks || ''; S.shown = set.shown || S.picks; if (S.shown) S.pk = new Set(S.shown.split(' ')); S.term = set.term || 'all'; try { S.only = JSON.parse(set.only || '[]'); } catch { S.only = []; } S.open = !!set.open; icon = ICONS[set.icon] ? set.icon : 'acrylic'; heed(set); S.mode = OPT.way; try { S.hot = JSON.parse(set.keys || '{}'); } catch { S.hot = {}; } S.real = new Set((set.real || '').split(' ').filter(Boolean).map(Number));
   b.folders.forEach(([id, name]) => { const g = mark({ id, name, m: [], n: 0 }); byId[id] = g; groups.push(g); saved.add(id); }); setSources(b.sources);
   take(raw); home(); if (!S.open) { S.view = 'first'; glance(); if (S.picks) sources.forEach(s => { if (!s.root) { S.at.add(s.path); S.hand.add(s.path); } }); } size();
 }

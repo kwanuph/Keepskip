@@ -77,7 +77,7 @@ const laid = p => { const up = p === S.hovp && S.view !== 'one' ? .3 : 0, out = 
 
 /* ---------- Sorting: one by one, in groups, by type ---------- */
 const MODE = live(() => [['one', tr('One by one')], ['set', tr('In groups')], ['kind', tr('By type')]]), TOP = 92; // TOP: below the top bar
-const rack = () => { const s = soft(520, 860, H); return { y: H - mix(14, 26, s), h: mix(124, 176, s), f: mix(76, 116, s), h1: mix(170, 226, s), f1: mix(122, 156, s) }; }; // Row of boxes: the floor, heights of the box and its front, and of the suggested box and its front
+const rack = () => { const s = soft(520, 860, H); return { y: H - mix(14, 26, s), h: mix(124, 176, s), f: mix(76, 116, s), h1: mix(178, 230, s), f1: mix(130, 160, s) }; }; // Row of boxes: the floor, heights of the box and its front, and of the suggested box and its front
 const dock = () => { if (S.view !== 'sort' || S.burst) return 0; const r = rack(); return H - r.y + r.h1 + 6; };
 function area() { // Where the item goes
   const sort = S.view === 'sort', side = Math.max(24, W * .06); if (S.burst) return { x0: side, x1: W - side, y0: TOP + 8, y1: H - TUB() - 56 };
@@ -199,7 +199,7 @@ function tray() { // Folder backs and shadows. The glass fronts go on after ever
 }
 const RGB = HUES.map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)), rgb1 = i => RGB[(i < 0 ? 0 : i) % RGB.length];
 function panes() { // Folder fronts
-  const out = []; for (const g of [...cases(), ...srcs]) { const b = g.geo; if (!b) continue; const a = g.la; if (a < .02) continue; const big = S.tell && g === lead1(); out.push({ x: b.x, y: b.y - b.f / 2 + (g.up1 || 0), w: b.w, h: b.f, r: Math.min(mix(26, 18, b.m), b.w * mix(.17, .095, b.m)), c: rgb1(g.i), a, hot: Math.max(g.hv, S.drop === g ? 1 : 0), top: mix(b.f - (big ? 120 : 68), b.f + 40, b.m) }); // Frosted from where the text starts
+  const out = []; for (const g of [...cases(), ...srcs]) { const b = g.geo; if (!b) continue; const a = g.la; if (a < .02) continue; const big = S.tell && g === lead1(); out.push({ x: b.x, y: b.y - b.f / 2 + (g.up1 || 0), w: b.w, h: b.f, r: Math.min(mix(26, 18, b.m), b.w * mix(.17, .095, b.m)), c: rgb1(g.i), a, hot: Math.max(g.hv, S.drop === g ? 1 : 0), top: mix(b.f - (big ? (S.tell[3] ? 142 : 120) : g.tall ? 90 : 68), b.f + 40, b.m) }); // Frosted from where the text starts
   } return out;
 }
 /* ---------- Home screen slabs ---------- */

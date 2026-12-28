@@ -1,7 +1,7 @@
 //! Walks a chosen folder and reads each file's kind, date, size and location. Cloud-only files are never opened.
 
 use crate::notes::{self, Note};
-use crate::os;
+use crate::{guard, os};
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime};
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -28,6 +28,8 @@ pub struct Walk {
     pub packs: Vec<Found>,
     /// Obsidian vaults inside it
     pub vaults: Vec<PathBuf>,
+    /// Folders left out because a program or project uses them, and why
+    pub aside: Vec<(PathBuf, guard::Why)>,
 }
 
 #[derive(Default, Clone)]
@@ -56,15 +58,6 @@ const VIDEO: &[&str] = &["mp4", "mov", "m4v", "avi", "mkv", "webm", "wmv", "3gp"
 const DOC: &[&str] = &["pdf", "docx", "doc", "hwp", "hwpx", "xlsx", "xls", "csv", "pptx", "ppt", "key", "pages", "numbers", "rtf", "odt"];
 const VOICE: &[&str] = &["m4a", "amr", "3ga", "wav", "aac", "ogg", "opus", "mp3", "caf"];
 const MEMO: &[&str] = &["txt", "md", "markdown"];
-
-/// Folders that are never read. Programs rely on them, and moving or deleting files there could break something.
-const SKIP: &[&str] = &["$recycle.bin", "system volume information", "node_modules", "windows", "program files", "program files (x86)", "programdata", "appdata", "library", "recovery"];
-const PACKED: &[&str] = &["photoslibrary", "app", "bundle", "lrdata", "lrlibrary", "fcpbundle", "imovielibrary", "aplibrary", "framework"];
-
-/// Whether this folder name is skipped. Expects lowercase.
-pub fn closed(name: &str) -> bool {
-    SKIP.contains(&name) || PACKED.contains(&ext(name).as_str())
-}
 
 /// Files from a Mac can have decomposed Hangul names. Compose them for comparing and display, and leave the path as is.
 pub fn joined(s: &str) -> String {
@@ -187,17 +180,19 @@ pub fn wall(ms: i64) -> i64 {
 pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mut dyn FnMut(usize) -> bool) -> std::io::Result<Walk> {
     let mut out = Vec::new();
     let mut all = Walk::default();
-    let mut dirs = vec![root.to_path_buf()];
+    let mut dirs = vec![(root.to_path_buf(), false)]; // true: a program's folder, where only screenshots and recordings are read
     let first = fs::read_dir(root)?; // This is where we find out a folder isn't permitted
     drop(first);
-    while let Some(dir) = dirs.pop() {
+    while let Some((dir, mixed)) = dirs.pop() {
         if !go(out.len()) {
             return Err(std::io::ErrorKind::Interrupted.into());
         }
         let Ok(list) = fs::read_dir(&dir) else { continue };
         let list: Vec<_> = list.flatten().collect();
-        // Skip development folders entirely
-        if dir != root && list.iter().any(|e| matches!(e.file_name().to_str(), Some(".git" | "node_modules"))) {
+        let names: Vec<String> = list.iter().filter_map(|e| Some(e.file_name().to_str()?.to_lowercase())).collect();
+        // Leave out folders that belong to a program or project, with everything in them
+        if dir != root && let Some(why) = guard::owner(&dir, names.iter().map(String::as_str)) {
+            all.aside.push((dir, why));
             continue;
         }
         if dir != root && list.iter().any(|e| e.file_name() == ".obsidian") {
@@ -216,16 +211,23 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
             }
             let path = e.path();
             if m.is_dir() {
-                let low = name.to_lowercase();
+                let low = joined(name).to_lowercase();
                 let small = low == "thumbnails" && dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("screenshots")); // The small copy Steam makes of every screenshot
-                if !closed(&low) && !other.contains(&path) && !small {
-                    dirs.push(path);
+                if other.contains(&path) || small {
+                    continue;
+                }
+                match guard::closed(&low).or_else(|| guard::saved_page(&low, names.iter().map(String::as_str)).then_some("page")) {
+                    Some(why) => all.aside.push((path, why)),
+                    None => dirs.push((path, mixed || guard::mixed(&low))),
                 }
                 continue;
             }
             let Some(path) = path.to_str() else { continue };
             let pack = ext(path) == "enex" && want("memo");
             let Some(k) = (if pack { Some("memo") } else { kind(path) }) else { continue };
+            if guard::supplied(name) || mixed && !guard::captured(path, k) {
+                continue;
+            }
             let film = k == "video" && !want(k) && want("photo") && ext(path) == "mov"; // May be the video half of a Live Photo
             let maybe = k == "photo" && !want(k) && want("shot") && ext(path) == "png"; // May be a renamed screenshot
             // A note can be just a word or two

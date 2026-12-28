@@ -1,7 +1,7 @@
 //! Finds photos and screenshots scattered outside the chosen sources. Looks only at names and sizes, never opens a file, and records nothing until a folder is chosen.
 
 use crate::scan::{self, Found};
-use crate::os;
+use crate::{guard, os};
 use rayon::prelude::*;
 use serde::Serialize;
 use std::collections::{HashSet, VecDeque};
@@ -54,11 +54,11 @@ pub fn look(roots: &[PathBuf], open: &[PathBuf], skip: &[PathBuf], kinds: &[Stri
             let dir = all[at].path.clone();
             let Ok(list) = fs::read_dir(&dir) else { continue };
             let list: Vec<_> = list.flatten().filter_map(|e| Some((e.file_name().to_str()?.to_lowercase(), e))).collect();
-            if at > 0 && list.iter().any(|(n, _)| n == ".git" || n == "node_modules" || n == ".obsidian") {
+            if at > 0 && list.iter().any(|(n, _)| n == ".obsidian") {
                 continue;
             }
             // Images inside a program's folder belong to that program. Steam keeps screenshots in its own.
-            if !open.contains(&low(&dir)) && list.iter().any(|(n, _)| n.ends_with(".dll")) {
+            if !open.contains(&low(&dir)) && at > 0 && guard::owner(&dir, list.iter().map(|(n, _)| n.as_str())).is_some() {
                 if list.iter().any(|(n, _)| n == "steam.exe") {
                     steam.push(dir);
                 }
@@ -74,10 +74,13 @@ pub fn look(roots: &[PathBuf], open: &[PathBuf], skip: &[PathBuf], kinds: &[Stri
                 }
                 let path = e.path();
                 if m.is_dir() {
-                    if !scan::closed(&name) && name != "steamapps" && !skip.contains(&low(&path)) && !(open.contains(&low(&path)) && !seen.insert(low(&path))) {
+                    if guard::closed(&name).is_none() && !guard::mixed(&name) && name != "steamapps" && !skip.contains(&low(&path)) && !(open.contains(&low(&path)) && !seen.insert(low(&path))) {
                         all.push(Node { path, up: at, own: [0; 6], sum: [0; 6], good: [0; 6] });
                         todo.push(all.len() - 1);
                     }
+                    continue;
+                }
+                if guard::supplied(&name) {
                     continue;
                 }
                 let kind = if scan::ext(&name) == "enex" { Some("memo") } else { path.to_str().and_then(scan::kind) };
@@ -158,7 +161,7 @@ pub fn recent(roots: &[(PathBuf, &str)], per: usize, time: Duration) -> Vec<Foun
         while let Some(dir) = todo.pop_front().filter(|_| Instant::now() < end) {
             let Ok(list) = fs::read_dir(&dir) else { continue };
             let list: Vec<_> = list.flatten().filter_map(|e| Some((e.file_name().to_str()?.to_lowercase(), e))).collect();
-            if dir != *root && list.iter().any(|(n, _)| n == ".git" || n == "node_modules" || n.ends_with(".dll")) {
+            if dir != *root && guard::owner(&dir, list.iter().map(|(n, _)| n.as_str())).is_some() {
                 continue;
             }
             for (name, e) in list {
@@ -171,13 +174,13 @@ pub fn recent(roots: &[(PathBuf, &str)], per: usize, time: Duration) -> Vec<Foun
                 }
                 let path = e.path();
                 if m.is_dir() {
-                    if !scan::closed(&name) && name != "thumbnails" && !own.contains(&low(&path)) {
+                    if guard::closed(&name).is_none() && !guard::mixed(&name) && name != "thumbnails" && !own.contains(&low(&path)) {
                         todo.push_back(path);
                     }
                     continue;
                 }
                 let Some(path) = path.to_str() else { continue };
-                let Some(kind) = scan::kind(path) else { continue };
+                let Some(kind) = scan::kind(path).filter(|_| !guard::supplied(&name)) else { continue };
                 if m.len() < LEAST[KINDS.iter().position(|k| *k == kind).unwrap()] || os::online_only(&m) {
                     continue;
                 }

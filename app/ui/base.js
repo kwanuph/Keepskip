@@ -48,11 +48,11 @@ function take(list) { // Turns index rows into items. Existing items keep their 
     const l = o.lead && byItem.get(o.lead); if (l) { if (p.bin) p.from = l; else { p.lead = l; (l.shots ??= [l]).push(p); } } // Shots in the bin go back to their burst when restored
   });
   for (const p of items) if (p.shots) p.shots.sort((a, b) => (b === p) - (a === p) || a.t - b.t || a.id - b.id);
-  old.forEach(p => { p.gone = true; }); S.seq = top; sift(); return old.size;
+  old.forEach(p => { p.gone = true; }); S.past = S.past.filter(f => !f.on || f.on.some(here1)); S.seq = top; sift(); return old.size; // Steps whose files are all gone can't be undone
 }
 
 /* ---------- Saving choices ---------- */
-const touched = new Set(), saved = new Set(), sets = {}; let saveT = 0, saving = Promise.resolve();
+const touched = new Set(), saved = new Set(), sets = {}; let steps = 0, saveT = 0, saving = Promise.resolve();
 const later1 = () => { clearTimeout(saveT); saveT = setTimeout(flush, 80); }, keepSet = (k, v) => { sets[k] = String(v); later1(); };
 function flush() {
   clearTimeout(saveT); const L = [...touched].filter(p => !p.gone && byItem.get(p.id) === p), add = groups.filter(g => !saved.has(g.id)), drop = [...saved].filter(id => !byId[id]), set = { ...sets }; touched.clear(); for (const k in sets) delete sets[k];
@@ -61,8 +61,10 @@ function flush() {
   const change = { add: add.map(g => [g.id, g.name]), drop, set, items: L.map(p => ({ id: p.id, bin: p.bin, later: p.skip, lead: (p.lead || p.from)?.id ?? null, fo: p.g ? [[p.g, p.seq], ...(p.refs || []).map(q => [q.g, q.seq])] : [] })) };
   return saving = saving.then(() => call('save', { change })).catch(e => { console.error('Could not save', e); toast(tr('Your changes couldn’t be saved'), true); });
 }
-const KEPT = ['g', 'seq', 'refs', 'bin', 'skip', 'lead', 'from', 'shots'];
+const here1 = p => !p.gone && byItem.get(p.id) === p, KEPT = ['g', 'seq', 'refs', 'bin', 'skip', 'lead', 'from', 'shots'];
 function snap(L) { // Remember the state of the items about to change, for undo
-  const was = L.map(p => [p, KEPT.map(k => (Array.isArray(p[k]) ? [...p[k]] : p[k]))]), mark = () => { was.forEach(([p]) => touched.add(p)); later1(); }; mark();
-  return () => { was.forEach(([p, v]) => KEPT.forEach((k, i) => { p[k] = v[i]; })); mark(); };
+  const was = L.map(p => [p, KEPT.map(k => (Array.isArray(p[k]) ? [...p[k]] : p[k]))]), mark = () => { was.forEach(([p]) => touched.add(p)); steps++; later1(); }; mark();
+  return () => { // Files deleted since then stay deleted, and folders that no longer exist aren't brought back
+    for (const [p, v] of was) { if (!here1(p)) continue; KEPT.forEach((k, i) => { p[k] = v[i]; }); if (p.g && !byId[p.g]) { p.g = null; p.seq = 0; p.refs = null; } for (const k of ['lead', 'from']) if (p[k] && !here1(p[k])) p[k] = null; if (p.shots) { p.shots = p.shots.filter(here1); if (p.shots.length < 2) p.shots = null; } } mark();
+  };
 }

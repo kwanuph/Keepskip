@@ -10,7 +10,7 @@ const PICKS = live(() => ({
   order: [['new', tr('Newest first')], ['old', tr('Oldest first')], ['big', tr('Largest first')]],
 }));
 const retold = async () => { // Changing the language or time format also rebuilds names and dates already written
-  if (!B.sources) return; items.forEach(p => { p.pc = null; if (drawn1(p) && p.kind !== 'memo') forgetPic(p); }); const raw = await pull(); setSources(await call('sources')); take(raw); index(); relist(); if (S.view === 'sort') aim(); draw();
+  if (!B.sources) return; items.forEach(p => { p.pc = null; if (drawn1(p) && p.kind !== 'memo') forgetPic(p); }); setSources(await call('sources')); take(await pull()); index(); relist(); if (S.view === 'sort') aim(); draw();
 };
 const DO = { // What happens right away when an option is picked
   hours(v) { hours = v; FM.clear(); return retold(); }, motion: calmer, zoom: () => zoomed(), clear: look2,
@@ -99,8 +99,8 @@ addEventListener('keydown', e => { // Records a new shortcut. If the key is take
 }, true);
 function zero() { // Clears the folders and everything sorted. Undo brings it back.
   const L = items.filter(p => p.g || p.bin || p.skip), was = groups.map(g => [g.id, g.name]), undo = snap(L), clear = () => { groups.forEach(g => { delete byId[g.id]; g.el.remove(); }); groups.length = 0; }; if (!L.length && !was.length) return;
-  change(() => { L.forEach(p => { if (p.bin) restore([p]); p.g = null; p.seq = 0; p.refs = null; p.skip = 0; }); clear(); S.view = 'all'; home(); S.past = []; }, { dur: 760 });
-  keep1(() => change(() => { was.forEach(([id, name]) => { const g = mark({ id, name, m: [], n: 0 }); byId[id] = g; groups.push(g); }); undo(); index(); relist(); draw(); }, { dur: 760 })); later1(); toast(tr('All sorting cleared'));
+  change(() => { L.forEach(p => { if (p.bin) restore([p]); p.g = null; p.seq = 0; p.refs = null; p.skip = 0; }); clear(); S.view = 'all'; home(); }, { dur: 760 });
+  keep1(() => change(() => { was.forEach(([id, name]) => { const g = mark({ id, name, m: [], n: 0 }); byId[id] = g; groups.push(g); }); undo(); put2(); }, { dur: 760 }), tr('All sorting cleared')); later1(); draw(); toast(tr('All sorting cleared'));
 }
 let CRED = ''; // Open source licenses, shown inside Settings
 const credits = () => { const H = { Fonts: tr('Fonts'), Libraries: tr('Libraries') }; return CRED.trim().split(/\r?\n\r?\n/).map(b => { let L = b.split(/\r?\n/), h = ''; if (L[0].startsWith('# ')) { h = `<h3>${H[L[0].slice(2)] || esc(L[0].slice(2))}</h3>`; L = L.slice(1); } return `${h}<p><b>${esc(L[0])}</b>${L.slice(1).map(l => `<i>${esc(l)}</i>`).join('')}</p>`; }).join(''); };

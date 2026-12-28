@@ -1,7 +1,7 @@
 //! The index. Nothing is ever written to the originals, only to this one file.
 
 use crate::scan::{self, Found, Meta, Walk};
-use crate::{Keep, notes, os};
+use crate::{Keep, guard, notes, os};
 use rayon::prelude::*;
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
 use serde::{Deserialize, Serialize};
@@ -34,21 +34,29 @@ alter table file add column part text;
 alter table file add column rule integer not null default 1;
 create table vault (path text primary key, source integer not null);
 ";
-// edit: when a note was edited, title: shown instead of the file name, part: which of several notes in one place, rule: the rules it was read with, vault: an Obsidian vault inside the source
+const ASIDE: &str = "
+create table aside (path text primary key, source integer not null, why text not null);
+update file set hide = 2 where hide = 0 and kind in ('photo', 'shot') and w between 1 and 128 and h between 1 and 128 and id not in (select file from member);
+";
+// edit: when a note was edited, title: shown instead of the file name, part: which of several notes in one place, rule: the rules it was read with, vault: an Obsidian vault inside the source, aside: a folder left out because a program or project uses it, hide: 1 if removed from Keepskip by hand, 2 if it's only an icon
 // twin: the lead of identical files, mate: the lead of files that travel together (Live Photo video, RAW), lead: the lead of a burst
 
 /// Raise this when we start reading something new from files. Files already indexed are read again next time.
 const RULE: i64 = 2;
 /// Layout of the index file
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
 pub fn open(path: &Path) -> Sql<Connection> {
     let mut db = Connection::open(path)?;
     db.pragma_update(None, "journal_mode", "WAL")?;
     let tx = db.transaction()?;
     tx.execute_batch(TABLES)?;
-    if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < VERSION {
-        tx.execute_batch(MORE)?;
+    let was = tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
+    if was < VERSION {
+        if was < 2 {
+            tx.execute_batch(MORE)?;
+        }
+        tx.execute_batch(ASIDE)?;
         tx.pragma_update(None, "user_version", VERSION)?;
     }
     tx.commit()?;
@@ -69,7 +77,7 @@ pub fn settings(db: &Connection) -> Sql<std::collections::BTreeMap<String, Strin
 
 /* ---------- Backup ---------- */
 
-const KEPT: [&str; 7] = ["source", "file", "folder", "member", "job", "setting", "vault"];
+const KEPT: [&str; 8] = ["source", "file", "folder", "member", "job", "setting", "vault", "aside"];
 
 /// Copies the index into one file. It's named only once complete, so stopping halfway leaves the previous backup intact.
 pub fn backup(keep: &Keep, to: &Path) -> Result<(), String> {
@@ -276,6 +284,14 @@ pub fn grep(db: &Connection, words: &[String]) -> Sql<Vec<i64>> {
     Ok(out)
 }
 
+/// Folders that were left out, with the path inside the source
+pub fn aside(db: &Connection) -> Sql<Vec<(i64, String, String)>> {
+    db.prepare("select a.source, a.path, a.why, s.path from aside a join source s on s.id = a.source order by a.path")?.query_map([], |r| {
+        let (p, root): (String, String) = (r.get(1)?, r.get(3)?);
+        Ok((r.get(0)?, scan::joined(&Path::new(&p).strip_prefix(&root).unwrap_or(Path::new(&p)).to_string_lossy()), r.get(2)?))
+    })?.collect()
+}
+
 pub fn folders(db: &Connection) -> Sql<Vec<(i64, String)>> {
     db.prepare("select id, name from folder order by id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
 }
@@ -371,6 +387,9 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
     if app.is_none() && !root.is_dir() {
         return Err("off".into());
     }
+    if app.is_none() && guard::taken(&root) {
+        return Err("app".into());
+    }
     keep.stop.store(false, Ordering::Relaxed);
     let stop = || keep.stop.load(Ordering::Relaxed);
     let mut told = 0;
@@ -411,6 +430,12 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
     }
     // In the index but not seen this time. Check each one before believing it's gone.
     let mut gone: Vec<(&String, &Row)> = known.iter().filter(|(p, r)| r.source == source && !seen.contains(*p) && fs::symlink_metadata(p).is_err()).collect();
+    // Files indexed before that turn out to belong to a program
+    let shut: HashSet<&Path> = walk.aside.iter().map(|(p, _)| p.as_path()).collect();
+    let owned: Vec<&Row> = known.iter().filter(|(p, r)| {
+        let at = Path::new(p.as_str());
+        r.source == source && !seen.contains(*p) && r.part.is_none() && (at.ancestors().skip(1).any(|d| shut.contains(d)) || at.file_name().and_then(|n| n.to_str()).is_some_and(guard::supplied))
+    }).map(|x| x.1).collect();
     // Match files that were moved or renamed by size and modified time
     let mut moved = Vec::new();
     new.retain(|f| {
@@ -458,6 +483,16 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
         for v in &walk.vaults {
             tx.execute("insert or replace into vault values (?, ?)", params![v.to_string_lossy(), source])?;
         }
+        tx.execute("delete from aside where source = ?", [source])?;
+        for (p, why) in &walk.aside {
+            tx.execute("insert or replace into aside values (?, ?, ?)", params![p.to_string_lossy(), source, why])?;
+        }
+        let mut lost = 0;
+        for r in &owned {
+            remove(&tx, r.id)?;
+            crate::pics::forget(&keep.cache, r.id, r.mtime);
+            lost += 1;
+        }
         let (mut ids, mut fresh) = (Vec::new(), 0);
         for (f, m) in new.iter().zip(&metas) {
             if m.skip {
@@ -466,16 +501,16 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
                 }
                 continue;
             }
-            fresh += 1;
+            let icon = matches!(f.kind, "photo" | "shot") && (1..=guard::ICON).contains(&m.w) && (1..=guard::ICON).contains(&m.h);
+            fresh += !icon as usize;
             let id: i64 = tx.query_row(
-                "insert into file (source, path, size, mtime, kind, t, exact, w, h, lat, lon, secs, body, cloud, edit, title, part, rule) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                 on conflict (path) do update set source = excluded.source, size = excluded.size, mtime = excluded.mtime, kind = excluded.kind, t = excluded.t, exact = excluded.exact, w = excluded.w, h = excluded.h, lat = excluded.lat, lon = excluded.lon, secs = excluded.secs, body = excluded.body, cloud = excluded.cloud, edit = excluded.edit, title = excluded.title, part = excluded.part, rule = excluded.rule, hash = null, lost = 0, twin = null returning id",
-                params![source, f.path, f.size, f.mtime, f.kind, m.t, m.exact, m.w, m.h, m.lat, m.lon, m.secs, m.body, f.cloud, m.edit, m.title, f.note.as_ref().map(|n| &n.key), RULE], |r| r.get(0))?;
-            if !known.contains_key(&f.path) {
+                "insert into file (source, path, size, mtime, kind, t, exact, w, h, lat, lon, secs, body, cloud, edit, title, part, rule, hide) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 on conflict (path) do update set source = excluded.source, size = excluded.size, mtime = excluded.mtime, kind = excluded.kind, t = excluded.t, exact = excluded.exact, w = excluded.w, h = excluded.h, lat = excluded.lat, lon = excluded.lon, secs = excluded.secs, body = excluded.body, cloud = excluded.cloud, edit = excluded.edit, title = excluded.title, part = excluded.part, rule = excluded.rule, hide = max(hide, excluded.hide), hash = null, lost = 0, twin = null returning id",
+                params![source, f.path, f.size, f.mtime, f.kind, m.t, m.exact, m.w, m.h, m.lat, m.lon, m.secs, m.body, f.cloud, m.edit, m.title, f.note.as_ref().map(|n| &n.key), RULE, if icon { 2 } else { 0 }], |r| r.get(0))?;
+            if !icon && !known.contains_key(&f.path) {
                 ids.push(id);
             }
         }
-        let mut lost = 0;
         for (_, r) in &gone {
             let kept: bool = tx.query_row("select exists (select 1 from member where file = ?1) and not exists (select 1 from file where twin = ?1)", [r.id], |r| r.get(0))?;
             if kept {
@@ -534,6 +569,7 @@ pub fn disconnect(db: &mut Connection, source: i64) -> Sql<()> {
         remove(&tx, id)?;
     }
     tx.execute("delete from vault where source = ?", [source])?;
+    tx.execute("delete from aside where source = ?", [source])?;
     tx.execute("delete from source where id = ?", [source])?;
     tx.commit()
 }
