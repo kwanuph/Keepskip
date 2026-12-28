@@ -1,4 +1,4 @@
-//! 작은 그림을 만들어 화면에 넘긴다. 요청이 몰리면 가장 나중에 부탁받은 것부터 만든다.
+//! Makes thumbnails for the page. When requests pile up, the newest goes first.
 
 use crate::{os, scan};
 use image::codecs::jpeg::JpegEncoder;
@@ -7,8 +7,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 
-/// 더미와 목록에 쓰는 작은 그림의 긴 쪽 길이
+/// Longest side of the thumbnails used in piles and lists
 pub const SMALL: u32 = 320;
+
+/// Why there's no image
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Miss {
+    /// OneDrive or similar is still fetching it; ask again in a moment
+    Later,
+    Never,
+}
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -29,7 +37,7 @@ impl Pool {
                     }
                     let job = l.pop().unwrap();
                     drop(l);
-                    // 깨진 파일 하나 때문에 스레드가 멈추지 않게 한다
+                    // One broken file shouldn't take the thread down
                     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
                 }
             });
@@ -48,7 +56,7 @@ pub fn jpeg(i: &RgbImage, q: u8) -> Option<Vec<u8>> {
     Some(b)
 }
 
-/// 앱이 직접 여는 그림
+/// Images the app decodes itself
 fn decode(path: &Path, size: u32) -> Option<RgbImage> {
     let mut d = ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
     let turn = d.orientation().ok()?;
@@ -70,31 +78,31 @@ fn decode(path: &Path, size: u32) -> Option<RgbImage> {
     Some(out)
 }
 
-pub fn view(path: &Path, size: u32, cloud: bool) -> Option<RgbImage> {
-    let e = scan::ext(path.to_str()?);
+pub fn view(path: &Path, size: u32, cloud: bool) -> Result<RgbImage, Miss> {
+    let e = scan::ext(path.to_str().ok_or(Miss::Never)?);
     if e == "pdf" {
-        return if cloud { None } else { os::page(path, 0, size) };
+        return if cloud { os::thumb(path, size) } else { os::page(path, 0, size).ok_or(Miss::Never) };
     }
     let plain = ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp"].contains(&e.as_str());
     if plain && !cloud && size > SMALL {
-        return decode(path, size).or_else(|| os::thumb(path, size));
+        return decode(path, size).ok_or(Miss::Never).or_else(|_| os::thumb(path, size));
     }
-    os::thumb(path, size).or_else(|| if plain && !cloud { decode(path, size) } else { None })
+    os::thumb(path, size).or_else(|e| if plain && !cloud { decode(path, size).ok_or(e) } else { Err(e) })
 }
 
-/// 한 번 만든 작은 그림은 앱의 보관함에 두고 다시 쓴다
-pub fn small(dir: &Path, id: i64, stamp: i64, path: &Path, cloud: bool) -> Option<Vec<u8>> {
+/// Thumbnails are cached and reused
+pub fn small(dir: &Path, id: i64, stamp: i64, path: &Path, cloud: bool) -> Result<Vec<u8>, Miss> {
     let at = kept(dir, id, stamp);
     if let Ok(b) = fs::read(&at) {
-        return Some(b);
+        return Ok(b);
     }
-    let b = jpeg(&view(path, SMALL, cloud)?, 82)?;
-    fs::create_dir_all(at.parent()?).ok()?;
+    let b = jpeg(&view(path, SMALL, cloud)?, 82).ok_or(Miss::Never)?;
+    let _ = at.parent().map(fs::create_dir_all);
     let tmp = at.with_extension(format!("{:?}", std::thread::current().id()));
     if fs::write(&tmp, &b).is_ok() {
         let _ = fs::rename(&tmp, &at);
     }
-    Some(b)
+    Ok(b)
 }
 
 fn kept(dir: &Path, id: i64, stamp: i64) -> PathBuf {
@@ -107,4 +115,20 @@ pub fn restamp(dir: &Path, id: i64, old: i64, new: i64) {
 
 pub fn forget(dir: &Path, id: i64, stamp: i64) {
     let _ = fs::remove_file(kept(dir, id, stamp));
+}
+
+/// The cached thumbnails. Only looks inside the two-letter folders this app creates.
+fn all(dir: &Path) -> impl Iterator<Item = fs::DirEntry> + use<> {
+    let ours = |n: &str| n.len() == 2 && n.bytes().all(|b| b.is_ascii_hexdigit());
+    fs::read_dir(dir).into_iter().flatten().flatten().filter(move |d| d.file_name().to_str().is_some_and(ours)).filter_map(|d| fs::read_dir(d.path()).ok()).flatten().flatten()
+}
+
+pub fn usage(dir: &Path) -> u64 {
+    all(dir).filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum()
+}
+
+pub fn sweep(dir: &Path) {
+    for f in all(dir) {
+        let _ = fs::remove_file(f.path());
+    }
 }

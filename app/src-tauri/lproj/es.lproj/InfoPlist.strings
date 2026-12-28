@@ -1,0 +1,7 @@
+NSAppleEventsUsageDescription = "Se usa para leer tus notas y organizarlas junto con tus fotos.";
+NSDesktopFolderUsageDescription = "Se usa para organizar las fotos y documentos del escritorio.";
+NSDocumentsFolderUsageDescription = "Se usa para organizar las fotos y documentos de la carpeta Documentos.";
+NSDownloadsFolderUsageDescription = "Se usa para organizar las fotos y documentos de la carpeta Descargas.";
+NSRemovableVolumesUsageDescription = "Se usa para organizar las fotos y documentos de las unidades externas.";
+NSNetworkVolumesUsageDescription = "Se usa para organizar las fotos y documentos de las unidades de red.";
+NSFileProviderDomainUsageDescription = "Se usa para organizar las fotos y documentos de tus carpetas en la nube.";

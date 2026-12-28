@@ -1,0 +1,7 @@
+NSAppleEventsUsageDescription = "Wird verwendet, um deine Notizen zu lesen und mit deinen Fotos zu sortieren.";
+NSDesktopFolderUsageDescription = "Wird verwendet, um Fotos und Dokumente auf dem Schreibtisch zu sortieren.";
+NSDocumentsFolderUsageDescription = "Wird verwendet, um Fotos und Dokumente im Ordner „Dokumente“ zu sortieren.";
+NSDownloadsFolderUsageDescription = "Wird verwendet, um Fotos und Dokumente im Ordner „Downloads“ zu sortieren.";
+NSRemovableVolumesUsageDescription = "Wird verwendet, um Fotos und Dokumente auf externen Laufwerken zu sortieren.";
+NSNetworkVolumesUsageDescription = "Wird verwendet, um Fotos und Dokumente auf Netzlaufwerken zu sortieren.";
+NSFileProviderDomainUsageDescription = "Wird verwendet, um Fotos und Dokumente in deinen Cloud-Ordnern zu sortieren.";

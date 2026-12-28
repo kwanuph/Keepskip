@@ -1,0 +1,7 @@
+NSAppleEventsUsageDescription = "Sert à lire vos notes et à les trier avec vos photos.";
+NSDesktopFolderUsageDescription = "Sert à trier les photos et documents du bureau.";
+NSDocumentsFolderUsageDescription = "Sert à trier les photos et documents du dossier Documents.";
+NSDownloadsFolderUsageDescription = "Sert à trier les photos et documents du dossier Téléchargements.";
+NSRemovableVolumesUsageDescription = "Sert à trier les photos et documents des disques externes.";
+NSNetworkVolumesUsageDescription = "Sert à trier les photos et documents des lecteurs réseau.";
+NSFileProviderDomainUsageDescription = "Sert à trier les photos et documents de vos dossiers cloud.";

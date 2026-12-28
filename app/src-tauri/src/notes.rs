@@ -1,5 +1,5 @@
-//! 메모 앱의 글을 읽는다. 원래 앱에는 아무것도 적지 않는다.
-//! 폴더에 있는 것(Obsidian, 내보낸 Notion, Evernote, Google Keep)과 앱에서 바로 읽는 것(Apple 메모, 스티커 메모)을 같은 모양으로 바꾼다.
+//! Reads notes from notes apps. Never writes anything back.
+//! Folder-based notes (Obsidian, Notion exports, Evernote, Google Keep) and notes read straight from an app (Apple Notes, Sticky Notes) end up in the same shape.
 
 use crate::scan;
 use chrono::{DateTime, NaiveDate, NaiveDateTime};
@@ -12,10 +12,10 @@ use std::fs::{self, File};
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
-/// 메모 하나. 시각은 그곳의 시계가 가리킨 시각을 밀리초로 적은 값이고, 모르면 0이다
+/// One note. Times are local clock time in milliseconds, or 0 if unknown.
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct Note {
-    /// 한곳에 여러 메모가 있을 때 서로 가르는 이름
+    /// Tells apart several notes from one place
     pub key: String,
     pub title: String,
     pub body: String,
@@ -23,24 +23,24 @@ pub struct Note {
     pub edit: i64,
 }
 
-/// 앱에서 바로 읽는 메모의 저장 위치. 폴더 경로 자리에 적는다
+/// Stands in for a folder path when notes are read straight from an app
 pub const APPLE: &str = "app:apple-notes";
 pub const STICKY: &str = "app:sticky-notes";
 
 pub fn app_of(path: &str) -> Option<&'static str> {
     match path {
-        APPLE => Some("Apple 메모"),
-        STICKY => Some("스티커 메모"),
+        APPLE => Some("Apple Notes"),
+        STICKY => Some("Sticky Notes"),
         _ => None,
     }
 }
 
-/// 한 메모에서 읽는 글자 수
+/// How many characters to read from one note
 const LONG: usize = 100_000;
 
-/* ---------- 글로 바꾸기 ---------- */
+/* ---------- Decoding text ---------- */
 
-/// 읽은 바이트를 글로 바꾼다. 메모장이 쓰는 여러 형식을 가려낸다
+/// Decodes text, including the various encodings Notepad has used
 pub fn decode(b: &[u8]) -> String {
     let s = match b {
         [0xff, 0xfe, r @ ..] => encoding_rs::UTF_16LE.decode(r).0.into_owned(),
@@ -49,7 +49,7 @@ pub fn decode(b: &[u8]) -> String {
             let r = r.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(r);
             match std::str::from_utf8(r) {
                 Ok(s) => s.to_string(),
-                // 앞부분만 읽어 마지막 글자가 잘린 경우
+                // Only the start was read, so the last character may be cut in half
                 Err(e) if e.valid_up_to() + 4 > r.len() => String::from_utf8_lossy(&r[..e.valid_up_to()]).into_owned(),
                 Err(_) => encoding_rs::EUC_KR.decode(r).0.into_owned(),
             }
@@ -72,7 +72,7 @@ fn tidy(s: &str) -> String {
     o.trim().chars().take(LONG).collect()
 }
 
-/// 제목이 글의 첫 줄이 아니면 앞에 붙인다
+/// Puts the title on top unless the text already starts with it
 fn headed(title: &str, body: &str) -> String {
     let (title, body) = (scan::joined(title.trim()), tidy(body));
     let first = body.lines().next().unwrap_or("").trim_start_matches('#').trim();
@@ -94,7 +94,7 @@ fn entity(name: &str) -> Option<char> {
     })
 }
 
-/// 꾸밈이 붙은 글(ENML, HTML)에서 글만 꺼낸다. 확인란은 "- [x] "로, 목록은 "- "로 적는다
+/// Pulls the text out of ENML or HTML. Checkboxes become "- [x] " and list items "- ".
 fn plain(html: &str) -> String {
     const BLOCK: &[&str] = &["div", "p", "li", "ul", "ol", "tr", "table", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "hr"];
     let mut o = String::new();
@@ -154,9 +154,9 @@ fn plain(html: &str) -> String {
     o
 }
 
-/* ---------- 시각 ---------- */
+/* ---------- Dates ---------- */
 
-/// 메모 안에 글로 적힌 때. 뒤의 값은 시각까지 적혀 있는지
+/// A date written inside a note. The second value says whether it includes a time.
 fn when(s: &str) -> Option<(i64, bool)> {
     let s = s.trim().trim_matches(['"', '\'', '[', ']']).trim();
     if let Ok(d) = DateTime::parse_from_rfc3339(s) {
@@ -172,7 +172,7 @@ fn when(s: &str) -> Option<(i64, bool)> {
             return Some((d.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis(), false));
         }
     }
-    // 2025년 7월 19일 오전 8:12
+    // 2025년 7월 19일 오전 8:12 (July 19, 2025, 8:12 AM)
     if let Some((y, r)) = s.split_once('년') {
         let ((mo, r), y) = (r.split_once('월')?, y.trim().parse::<u32>().ok()?);
         let (d, r) = r.split_once('일')?;
@@ -186,9 +186,9 @@ fn stamp(s: &str) -> i64 {
     NaiveDateTime::parse_from_str(s.trim(), "%Y%m%dT%H%M%SZ").map(|d| scan::wall(d.and_utc().timestamp_millis())).unwrap_or(0)
 }
 
-/* ---------- 폴더에 있는 메모 ---------- */
+/* ---------- Notes in folders ---------- */
 
-/// 파일 하나에 메모 하나가 있는 것. 글과, 글 안에 적힌 쓴 때와 고친 때
+/// One file, one note: the text, and the created and edited dates written in it
 #[derive(Default)]
 pub struct Page {
     pub body: String,
@@ -212,7 +212,7 @@ fn known(line: &str, p: &mut Page) -> bool {
     true
 }
 
-/// 텍스트 파일과 마크다운 파일. 머리말에 적힌 날짜를 읽고 머리말은 글에서 뺀다
+/// Text and Markdown files. Dates come from the front matter, which is then dropped from the text.
 pub fn page(path: &str) -> Option<Page> {
     let mut b = Vec::new();
     File::open(path).ok()?.take(2 << 20).read_to_end(&mut b).ok()?;
@@ -227,7 +227,7 @@ pub fn page(path: &str) -> Option<Page> {
         }
         None => s,
     };
-    // Notion은 제목 아래에 속성을 한 줄씩 적어 내보낸다
+    // Notion exports list the properties under the title, one per line
     let s = if notion(path) {
         let (mut top, mut out) = (true, Vec::new());
         for (i, l) in s.lines().enumerate() {
@@ -244,18 +244,18 @@ pub fn page(path: &str) -> Option<Page> {
     (!p.body.is_empty()).then_some(p)
 }
 
-/// Notion이 내보낸 파일은 이름 끝에 32자리 번호가 붙는다
+/// Files exported from Notion end in a 32-digit id
 pub fn notion(path: &str) -> bool {
     let e = scan::ext(path);
     e == "md" && Path::new(path).file_stem().and_then(|s| s.to_str()).and_then(|s| s.rsplit_once(' ')).is_some_and(|(_, n)| n.len() == 32 && n.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-/// Google Keep에서 내보낸 메모는 Keep 폴더 안에 메모마다 json 파일 하나로 있다
+/// Google Keep exports one JSON file per note inside a Keep folder
 pub fn in_keep(path: &str) -> bool {
     Path::new(path).parent().and_then(|d| d.file_name()).is_some_and(|n| n.eq_ignore_ascii_case("Keep"))
 }
 
-/// 메모가 아닌 파일이거나 휴지통에 있던 메모면 None
+/// None if this isn't a note, or was in the trash
 pub fn keep(path: &str) -> Option<Note> {
     let f = File::open(path).ok()?;
     if f.metadata().ok()?.len() > 4 << 20 {
@@ -277,7 +277,7 @@ pub fn keep(path: &str) -> Option<Note> {
     (!body.is_empty()).then(|| Note { key: String::new(), title: title.trim().to_string(), body, made, edit })
 }
 
-/// Evernote에서 내보낸 enex 파일. 메모 여러 개가 들어 있고, 붙은 파일은 건너뛴다
+/// An Evernote .enex export. Holds many notes; attachments are skipped.
 pub fn enex(path: &Path) -> Vec<Note> {
     let Ok(f) = File::open(path) else { return Vec::new() };
     let mut r = Reader::from_reader(BufReader::with_capacity(1 << 16, f));
@@ -289,7 +289,7 @@ pub fn enex(path: &Path) -> Vec<Note> {
     loop {
         buf.clear();
         let Ok(e) = r.read_event_into(&mut buf) else { break };
-        // 메모 바로 아래에 있는 값만 읽는다. 붙은 파일이나 할 일에도 제목과 시각이 있다
+        // Read only the note's direct children. Attachments and tasks have titles and dates too.
         let spot = if deep.len() > 1 && deep[deep.len() - 2] == "note" { deep.last().map(String::as_str) } else { None };
         let mut text = |s: &str| match spot {
             Some("title") => n.title.push_str(s),
@@ -314,7 +314,7 @@ pub fn enex(path: &Path) -> Vec<Note> {
                     m.title = m.title.trim().to_string();
                     m.body = headed(&m.title, &plain(&m.body));
                     m.made = if m.made > 0 { m.made } else { m.edit };
-                    // 다시 내보내도 같은 메모로 알아보게 쓴 때와 제목으로 이름을 붙인다
+                    // Named by date and title, so a later export matches the same note
                     let key = format!("{} {}", m.made, m.title);
                     let k = same.entry(key.clone()).or_default();
                     *k += 1;
@@ -331,9 +331,9 @@ pub fn enex(path: &Path) -> Vec<Note> {
     out
 }
 
-/* ---------- 앱에서 바로 읽는 메모 ---------- */
+/* ---------- Notes read straight from an app ---------- */
 
-/// Windows 스티커 메모가 글을 두는 파일
+/// The file Windows Sticky Notes keeps its text in
 pub fn sticky_at() -> Option<PathBuf> {
     let local = match std::env::var_os("KEEPSKIP_HOME") {
         Some(h) => PathBuf::from(h).join("AppData").join("Local"),
@@ -342,7 +342,7 @@ pub fn sticky_at() -> Option<PathBuf> {
     Some(local.join("Packages/Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe/LocalState/plum.sqlite")).filter(|p| p.is_file())
 }
 
-/// 앱이 열려 있어도 방해하지 않게, 임시로 복사한 것을 읽고 지운다
+/// Reads a temporary copy and deletes it, so the running app isn't disturbed
 pub fn sticky(at: &Path, tmp: &Path) -> Option<Vec<Note>> {
     let copy = tmp.join(format!("sticky-{}.sqlite", std::process::id()));
     let side = |p: &Path, s: &str| PathBuf::from(format!("{}{s}", p.display()));
@@ -357,7 +357,7 @@ pub fn sticky(at: &Path, tmp: &Path) -> Option<Vec<Note>> {
         let at = |n: &str| q.column_names().position(|c| c.eq_ignore_ascii_case(n));
         let (id, text, made, edit, gone) = (at("Id"), at("Text"), at("CreatedAt"), at("UpdatedAt"), at("DeletedAt"));
         let (Some(id), Some(text), Some(made)) = (id, text, made) else { return Ok(Vec::new()) };
-        // 0001년부터 100나노초씩 센 값
+        // 100-nanosecond ticks since year 1
         let time = |r: &rusqlite::Row, i: Option<usize>| i.and_then(|i| r.get::<_, Option<i64>>(i).ok().flatten()).filter(|t| *t > 0).map(|t| scan::wall((t - 621_355_968_000_000_000) / 10_000)).unwrap_or(0);
         let mut out = Vec::new();
         let mut rows = q.query([])?;
@@ -380,7 +380,7 @@ pub fn sticky(at: &Path, tmp: &Path) -> Option<Vec<Note>> {
     out
 }
 
-/// 줄마다 붙은 번호와 굵게, 기울임 표시를 뗀다
+/// Strips the per-line ids and the bold and italic marks
 fn stuck(s: &str) -> String {
     const MARK: &[&str] = &["ulnone", "strike0", "strike", "ul0", "ul", "b0", "b", "i0", "i"];
     let mut o = String::new();
@@ -402,17 +402,17 @@ fn stuck(s: &str) -> String {
     o
 }
 
-/// Apple 메모에서 [번호, 제목, 쓴 때, 고친 때, 글]의 목록으로 받은 것
+/// Takes the list from Apple Notes: [id, title, created, edited, text]
 #[cfg_attr(windows, allow(dead_code))]
 pub fn apple(json: &str) -> Option<Vec<Note>> {
     let l: Vec<(String, String, i64, i64, String)> = serde_json::from_str(json).ok()?;
     Some(l.into_iter().filter_map(|(key, title, made, edit, body)| {
-        let body = headed(&title, &body.replace('\u{fffc}', "")); // 붙은 그림이 있던 자리
+        let body = headed(&title, &body.replace('\u{fffc}', "")); // Where an attached image was
         (!body.is_empty() && made > 0).then(|| Note { key, title: title.trim().to_string(), body, made: scan::wall(made), edit: scan::wall(edit) })
     }).collect())
 }
 
-/// Obsidian에 등록된 보관함
+/// Vaults registered with Obsidian
 pub fn vaults() -> Vec<PathBuf> {
     let base = match std::env::var_os("KEEPSKIP_HOME") {
         Some(h) => Some(PathBuf::from(h).join(if cfg!(windows) { "AppData/Roaming" } else { "Library/Application Support" })),
@@ -447,16 +447,16 @@ mod tests {
         assert_eq!(show("2025년 7월 19일 오후 8:12"), Some(("2025-07-19 20:12:00".into(), true)));
         assert_eq!(show("[[2025-07-19]]"), Some(("2025-07-19 00:00:00".into(), false)));
         assert_eq!(when("2025-07-19T08:12:05.000Z"), Some((utc("2025-07-19T08:12:05Z"), true)));
-        assert_eq!(show("통영"), None);
+        assert_eq!(show("Lisbon"), None);
     }
 
     #[test]
     fn plain_text() {
-        assert_eq!(tidy(&plain("<en-note><div>우유 &amp; 달걀</div><div><br/></div><div><b>식빵</b> &#49;개</div></en-note>")), "우유 & 달걀\n\n식빵 1개");
-        assert_eq!(tidy(&plain("<div><en-todo checked=\"true\"/>표 사기</div><div><en-todo/>짐 싸기</div>")), "- [x] 표 사기\n- [ ] 짐 싸기");
-        assert_eq!(tidy(&plain("<ul style=\"--en-todo:true;\"><li style=\"--en-checked:true;\"><div>하나</div></li><li><div>둘</div></li></ul>끝")), "- [x] 하나\n- 둘\n끝");
+        assert_eq!(tidy(&plain("<en-note><div>Milk &amp; eggs</div><div><br/></div><div><b>Bread</b> &#49;</div></en-note>")), "Milk & eggs\n\nBread 1");
+        assert_eq!(tidy(&plain("<div><en-todo checked=\"true\"/>Buy tickets</div><div><en-todo/>Pack</div>")), "- [x] Buy tickets\n- [ ] Pack");
+        assert_eq!(tidy(&plain("<ul style=\"--en-todo:true;\"><li style=\"--en-checked:true;\"><div>One</div></li><li><div>Two</div></li></ul>End")), "- [x] One\n- Two\nEnd");
         assert_eq!(tidy(&plain("a <b & c")), "a");
-        assert_eq!(stuck("\\id=0a1b-2c 첫 줄\n\\id=33 \\b굵게\\b0  다음 C:\\tools"), "첫 줄\n굵게 다음 C:\\tools\n");
+        assert_eq!(stuck("\\id=0a1b-2c First line\n\\id=33 \\b bold\\b0  next C:\\tools"), "First line\nbold next C:\\tools\n");
     }
 
     #[test]
@@ -469,44 +469,44 @@ mod tests {
         };
 
         let e = put("a.enex", r#"<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE en-export SYSTEM "http://xml.evernote.com/pub/evernote-export4.dtd">
-<en-export><note><title>통영 &amp; 거제</title><created>20250719T081205Z</created><updated>20250813T010000Z</updated><note-attributes><source>x</source></note-attributes>
-<content><![CDATA[<?xml version="1.0"?><!DOCTYPE en-note SYSTEM "enml2.dtd"><en-note><div>케이블카 9시</div><en-media type="image/png" hash="a"/></en-note>]]></content>
-<resource><data encoding="base64">QUJD</data><resource-attributes><title>그림</title></resource-attributes></resource></note>
-<note><title>빈 메모</title><created>20250101T000000Z</created><content><![CDATA[<en-note/>]]></content></note></en-export>"#);
+<en-export><note><title>Lisbon &amp; Sintra</title><created>20250719T081205Z</created><updated>20250813T010000Z</updated><note-attributes><source>x</source></note-attributes>
+<content><![CDATA[<?xml version="1.0"?><!DOCTYPE en-note SYSTEM "enml2.dtd"><en-note><div>Tram at 9</div><en-media type="image/png" hash="a"/></en-note>]]></content>
+<resource><data encoding="base64">QUJD</data><resource-attributes><title>picture</title></resource-attributes></resource></note>
+<note><title>Empty note</title><created>20250101T000000Z</created><content><![CDATA[<en-note/>]]></content></note></en-export>"#);
         let l = enex(Path::new(&e));
         assert_eq!(l.len(), 2);
-        assert_eq!((l[0].title.as_str(), l[0].body.as_str()), ("통영 & 거제", "통영 & 거제\n\n케이블카 9시"));
+        assert_eq!((l[0].title.as_str(), l[0].body.as_str()), ("Lisbon & Sintra", "Lisbon & Sintra\n\nTram at 9"));
         assert_eq!((l[0].made, l[0].edit), (utc("2025-07-19T08:12:05Z"), utc("2025-08-13T01:00:00Z")));
-        assert_eq!(l[1].body, "빈 메모");
+        assert_eq!(l[1].body, "Empty note");
 
-        let k = put("Keep/장보기.json", r#"{"title":"장보기","listContent":[{"text":"우유","isChecked":true},{"text":"달걀","isChecked":false}],"isTrashed":false,"createdTimestampUsec":1752912725000000,"userEditedTimestampUsec":1752912825000000}"#);
+        let k = put("Keep/Groceries.json", r#"{"title":"Groceries","listContent":[{"text":"Milk","isChecked":true},{"text":"Eggs","isChecked":false}],"isTrashed":false,"createdTimestampUsec":1752912725000000,"userEditedTimestampUsec":1752912825000000}"#);
         assert!(in_keep(&k));
         let n = keep(&k).unwrap();
-        assert_eq!((n.body.as_str(), n.made), ("장보기\n\n- [x] 우유\n- [ ] 달걀", utc("2025-07-19T08:12:05Z")));
-        assert!(keep(&put("Keep/지운 것.json", r#"{"title":"a","textContent":"b","isTrashed":true,"userEditedTimestampUsec":1752912825000000}"#)).is_none());
-        assert!(keep(&put("Keep/다른 것.json", r#"{"a":1}"#)).is_none());
+        assert_eq!((n.body.as_str(), n.made), ("Groceries\n\n- [x] Milk\n- [ ] Eggs", utc("2025-07-19T08:12:05Z")));
+        assert!(keep(&put("Keep/deleted.json", r#"{"title":"a","textContent":"b","isTrashed":true,"userEditedTimestampUsec":1752912825000000}"#)).is_none());
+        assert!(keep(&put("Keep/other.json", r#"{"a":1}"#)).is_none());
 
-        let m = put("회의 0123456789abcdef0123456789abcdef.md", "# 회의\n\nCreated: July 19, 2025 8:12 AM\nTags: 일\n\n다음 주까지: 초안");
-        assert!(notion(&m) && !notion("a/회의.md"));
+        let m = put("Meeting 0123456789abcdef0123456789abcdef.md", "# Meeting\n\nCreated: July 19, 2025 8:12 AM\nTags: work\n\nBy next week: draft");
+        assert!(notion(&m) && !notion("a/Meeting.md"));
         let p = page(&m).unwrap();
-        assert_eq!((day(p.made.unwrap().0).as_str(), p.body.as_str()), ("2025-07-19 08:12:00", "# 회의\n\nTags: 일\n\n다음 주까지: 초안"));
+        assert_eq!((day(p.made.unwrap().0).as_str(), p.body.as_str()), ("2025-07-19 08:12:00", "# Meeting\n\nTags: work\n\nBy next week: draft"));
 
         let long = "가".repeat(5000);
-        let p = page(&put("a.md", &format!("---\r\ntitle: a\r\ncreated: 2024-02-29\r\nupdated: 2024-03-01T10:00\r\n---\r\n# 제목\r\n{long}"))).unwrap();
+        let p = page(&put("a.md", &format!("---\r\ntitle: a\r\ncreated: 2024-02-29\r\nupdated: 2024-03-01T10:00\r\n---\r\n# Title\r\n{long}"))).unwrap();
         assert_eq!((day(p.made.unwrap().0).as_str(), day(p.edit.unwrap()).as_str()), ("2024-02-29 00:00:00", "2024-03-01 10:00:00"));
-        assert_eq!(p.body, format!("# 제목\n{long}"));
+        assert_eq!(p.body, format!("# Title\n{long}"));
 
         let at = dir.join("plum.sqlite");
         let db = Connection::open(&at).unwrap();
         db.execute_batch("create table Note (Text varchar, Id varchar primary key, CreatedAt bigint, UpdatedAt bigint, DeletedAt bigint);
-            insert into Note values ('\\id=1 전화하기', 'n1', 638885095250000000, 638885095260000000, null), ('\\id=2 지운 것', 'n2', 638885095250000000, 0, 638885095250000000);").unwrap();
+            insert into Note values ('\\id=1 Call back', 'n1', 638885095250000000, 638885095260000000, null), ('\\id=2 deleted', 'n2', 638885095250000000, 0, 638885095250000000);").unwrap();
         let l = sticky(&at, &dir.join("tmp")).unwrap();
-        assert_eq!((l.len(), l[0].body.as_str(), l[0].made), (1, "전화하기", utc("2025-07-19T08:12:05Z")));
+        assert_eq!((l.len(), l[0].body.as_str(), l[0].made), (1, "Call back", utc("2025-07-19T08:12:05Z")));
         assert_eq!(fs::read_dir(dir.join("tmp")).unwrap().count(), 0);
         drop(db);
 
-        let l = apple(r#"[["x-coredata://1","통영",1752912725000,1752912825000,"통영\n케이블카\n"],["x-coredata://2","",0,0,""]]"#).unwrap();
-        assert_eq!((l.len(), l[0].body.as_str()), (1, "통영\n케이블카"));
+        let l = apple(r#"[["x-coredata://1","Lisbon",1752912725000,1752912825000,"Lisbon\nTram\n"],["x-coredata://2","",0,0,""]]"#).unwrap();
+        assert_eq!((l.len(), l[0].body.as_str()), (1, "Lisbon\nTram"));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

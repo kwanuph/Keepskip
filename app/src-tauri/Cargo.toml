@@ -1,7 +1,8 @@
 [package]
 name = "keepskip"
 version = "0.1.0"
-description = "여러 폴더에 흩어진 사진과 파일을 한 장씩 정리하는 앱"
+description = "Sort the photos, videos, notes and other files scattered around your computer, one at a time"
+repository = "https://github.com/kwanuph/Keepskip"
 license = "MPL-2.0"
 edition = "2024"
 rust-version = "1.89"
@@ -31,7 +32,7 @@ unicode-normalization = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62"
-windows = { version = "0.62", features = ["Data_Pdf", "Foundation", "Storage", "Storage_Streams", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Data_Pdf", "Foundation", "Foundation_Collections", "Storage", "Storage_Streams", "System_UserProfile", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"

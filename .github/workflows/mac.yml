@@ -1,4 +1,4 @@
-# Mac 앱을 GitHub의 Mac 컴퓨터에서 시험하고 만든다. 손으로 눌렀을 때만 돈다
+# Tests and builds the Mac app on a GitHub Mac. Runs only when started by hand.
 name: mac
 on: workflow_dispatch
 permissions:
@@ -19,11 +19,11 @@ jobs:
       - run: rustup update stable --no-self-update && rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: npm ci
       - run: node ui/build.mjs
-      - name: 샘플 파일로 시험
+      - name: Test with sample files
         run: cargo test --lib -- --nocapture --test-threads=1
         working-directory: app/src-tauri
       - run: npx tauri build --target universal-apple-darwin --bundles app,dmg
-      - name: 서명과 구조 확인
+      - name: Check the signature and architectures
         run: |
           cd src-tauri/target/universal-apple-darwin/release/bundle
           codesign --verify --deep --strict --verbose=2 macos/Keepskip.app
@@ -32,7 +32,7 @@ jobs:
           ls -la dmg
           hdiutil attach -quiet -nobrowse -mountpoint /tmp/dmg dmg/*.dmg
           ls -la /tmp/dmg
-          codesign --verify --deep --strict /tmp/dmg/Keepskip.app && echo "설치 파일 안의 앱도 서명이 맞음"
+          codesign --verify --deep --strict /tmp/dmg/Keepskip.app && echo "the app inside the disk image is signed correctly"
           spctl --assess --type execute -vv /tmp/dmg/Keepskip.app || true
           hdiutil detach -quiet /tmp/dmg
       - uses: actions/upload-artifact@v4
@@ -40,29 +40,29 @@ jobs:
           name: Keepskip-mac
           path: app/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           retention-days: 7
-      - name: 샘플 사진으로 앱을 열어 화면 찍기
+      - name: Open the app with sample photos and take screenshots
         continue-on-error: true
         timeout-minutes: 5
         run: |
-          h="$RUNNER_TEMP/home"; s="$RUNNER_TEMP/look"; mkdir -p "$s" "$RUNNER_TEMP/data" "$h/Pictures/여름" "$h/Downloads" "$h/Desktop" "$h/Documents"
-          i=0; for f in ui/demo/photo-*.webp ui/demo/video-*.webp; do i=$((i+1)); sips -s format jpeg "$f" --out "$h/Pictures/여름/IMG_2026081$((i%8))_1$((i%6))2030.jpg" >/dev/null; sips -s format heic "$f" --out "$h/Downloads/IMG_10$i.heic" >/dev/null; done
-          printf '장보기\n\n우유, 달걀, 식빵, 사과, 양파, 두부, 참기름, 간장, 세제, 휴지' > "$h/Documents/장보기.txt"
+          h="$RUNNER_TEMP/home"; s="$RUNNER_TEMP/look"; mkdir -p "$s" "$RUNNER_TEMP/data" "$h/Pictures/Summer" "$h/Downloads" "$h/Desktop" "$h/Documents"
+          i=0; for f in ui/load/*.webp ui/load/*.webp ui/load/*.webp; do i=$((i+1)); sips -s format jpeg "$f" --out "$h/Pictures/Summer/IMG_2026081$((i%8))_1$((i%6))2030.jpg" >/dev/null; sips -s format heic "$f" --out "$h/Downloads/IMG_10$i.heic" >/dev/null; done
+          printf 'Groceries\n\nMilk, eggs, bread, apples, onions, basil, olive oil, dish soap' > "$h/Documents/Groceries.txt"
           KEEPSKIP_HOME="$h" KEEPSKIP_DATA="$RUNNER_TEMP/data" src-tauri/target/universal-apple-darwin/release/bundle/macos/Keepskip.app/Contents/MacOS/keepskip > "$s/log.txt" 2>&1 &
           pid=$!; sleep 8
           find "$h" -type f | sort > "$RUNNER_TEMP/before"
-          osascript -l JavaScript ../.github/look.js $pid "$s" 다음 불러오기 '정리 시작' 지우기 key:z 지우기 지우기 추가 닫기 '지울 항목' '개 지우기' 'last:개 지우기' || screencapture -x "$s/x.png"
-          find "$h" -type f | sort > "$RUNNER_TEMP/after"; echo "없어진 파일"; diff "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" || true
-          kill -0 $pid && echo "앱이 켜져 있음"; cat "$s/log.txt"; kill $pid
-      - name: 메모 앱에 샘플 메모를 만들고 앱에서 읽기
+          osascript -l JavaScript ../.github/look.js $pid "$s" Next 'Load files' 'Start sorting' 'Skip tutorial' Delete key:z Delete Delete Add Home 'To delete' Delete last:Delete || screencapture -x "$s/x.png"
+          find "$h" -type f | sort > "$RUNNER_TEMP/after"; echo "Files that are gone"; diff "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" || true
+          kill -0 $pid && echo "The app is still running"; cat "$s/log.txt"; kill $pid
+      - name: Make a sample note in Notes and read it in the app
         continue-on-error: true
         timeout-minutes: 6
         run: |
           s="$RUNNER_TEMP/look"; h="$RUNNER_TEMP/home2"; mkdir -p "$s/notes" "$RUNNER_TEMP/data2" "$h/Documents"
-          osascript -e 'tell application "Notes" to make new note with properties {body:"<div>통영</div><div>케이블카 아홉 시</div>"}' &
+          osascript -e 'tell application "Notes" to make new note with properties {body:"<div>Lisbon</div><div>Tram at nine</div>"}' &
           open -n --env KEEPSKIP_HOME="$h" --env KEEPSKIP_DATA="$RUNNER_TEMP/data2" --stderr "$s/notes/log.txt" src-tauri/target/universal-apple-darwin/release/bundle/macos/Keepskip.app
           sleep 8; pid=$(pgrep -nx keepskip)
-          osascript -l JavaScript ../.github/look.js $pid "$s/notes" 'ask:^(OK|Allow|허용|확인)$' 메모 다음 불러오기 'ask:^(OK|Allow|허용|확인)$' '정리 시작' 지우기 '지울 항목' '개 지우기' 'last:개 지우기' || screencapture -x "$s/notes/end.png"
-          (cd src-tauri && perl -e 'alarm 60; exec @ARGV' cargo test --lib apple_notes -- --ignored --nocapture) || echo "시험 프로그램에서는 읽지 못함"
+          osascript -l JavaScript ../.github/look.js $pid "$s/notes" 'ask:^(OK|Allow)$' Notes Next 'Load files' 'ask:^(OK|Allow)$' 'Start sorting' Delete Home 'To delete' Delete last:Delete || screencapture -x "$s/notes/end.png"
+          (cd src-tauri && perl -e 'alarm 60; exec @ARGV' cargo test --lib apple_notes -- --ignored --nocapture) || echo "The test program could not read it"
           cat "$s/notes/log.txt"; kill $pid
       - uses: actions/upload-artifact@v4
         if: always()

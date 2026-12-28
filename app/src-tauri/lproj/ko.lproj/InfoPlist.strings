@@ -1,0 +1,7 @@
+NSAppleEventsUsageDescription = "메모 앱에 있는 글을 읽어 사진과 함께 정리하는 데 사용합니다.";
+NSDesktopFolderUsageDescription = "데스크탑에 있는 사진과 문서를 정리하는 데 사용합니다.";
+NSDocumentsFolderUsageDescription = "문서 폴더에 있는 사진과 문서를 정리하는 데 사용합니다.";
+NSDownloadsFolderUsageDescription = "다운로드 폴더에 있는 사진과 문서를 정리하는 데 사용합니다.";
+NSRemovableVolumesUsageDescription = "외장 드라이브에 있는 사진과 문서를 정리하는 데 사용합니다.";
+NSNetworkVolumesUsageDescription = "네트워크 드라이브에 있는 사진과 문서를 정리하는 데 사용합니다.";
+NSFileProviderDomainUsageDescription = "클라우드 폴더에 있는 사진과 문서를 정리하는 데 사용합니다.";

@@ -1,5 +1,6 @@
-//! Windows에서만 쓰는 기능: 작은 그림, 휴지통, 드라이브
+//! Windows only: thumbnails, the Recycle Bin, drives
 
+use crate::pics::Miss;
 use image::RgbImage;
 use std::cell::RefCell;
 use std::fs::Metadata;
@@ -23,9 +24,8 @@ const DRIVE_FIXED: u32 = 3;
 const DRIVE_REMOTE: u32 = 4;
 
 pub const NAME: &str = "Windows PC";
-pub const MANAGER: &str = "파일 탐색기";
 
-/// 작은 그림과 휴지통을 쓰는 스레드는 먼저 이것을 부른다
+/// Threads that use thumbnails or the Recycle Bin call this first
 pub fn enter() {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -36,19 +36,22 @@ pub fn hidden(m: &Metadata) -> bool {
     m.file_attributes() & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0) != 0
 }
 
-/// OneDrive나 iCloud에만 있고 이 PC에는 내려받지 않은 파일
+/// A file that lives in OneDrive or iCloud and hasn't been downloaded to this PC
 pub fn online_only(m: &Metadata) -> bool {
     m.file_attributes() & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS.0 | FILE_ATTRIBUTE_RECALL_ON_OPEN.0 | FILE_ATTRIBUTE_OFFLINE.0) != 0
 }
 
-/// Windows가 만들어 주는 작은 그림. HEIC와 동영상도 되고, 온라인 전용 파일은 원본을 받지 않는다
-pub fn thumb(path: &Path, size: u32) -> Option<RgbImage> {
+/// The cloud provider is still fetching the thumbnail. It's there if we ask again shortly.
+const PENDING: [HRESULT; 2] = [HRESULT(0x8004B205_u32 as i32), HRESULT(0x8000000A_u32 as i32)]; // WTS_E_EXTRACTIONPENDING, E_PENDING
+
+/// The thumbnail Windows makes. Works for HEIC and video, and doesn't download the originals of cloud-only files.
+pub fn thumb(path: &Path, size: u32) -> Result<RgbImage, Miss> {
     unsafe {
-        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
-        let bmp = item.GetImage(SIZE { cx: size as i32, cy: size as i32 }, SIIGBF_THUMBNAILONLY).ok()?;
+        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None).map_err(|_| Miss::Never)?;
+        let bmp = item.GetImage(SIZE { cx: size as i32, cy: size as i32 }, SIIGBF_THUMBNAILONLY).map_err(|e| if PENDING.contains(&e.code()) { Miss::Later } else { Miss::Never })?;
         let img = pixels(bmp);
         let _ = DeleteObject(bmp.into());
-        img
+        img.ok_or(Miss::Never)
     }
 }
 
@@ -67,7 +70,7 @@ unsafe fn pixels(bmp: HBITMAP) -> Option<RgbImage> {
         if n == 0 {
             return None;
         }
-        // 투명한 곳은 흰 바탕으로 채운다. 값에는 투명도가 이미 곱해져 있다
+        // Fill transparent areas with white. The values are already premultiplied.
         let clear = b.bmBitsPixel == 32 && px.chunks_exact(4).any(|p| p[3] != 0);
         let mut out = Vec::with_capacity((w * h * 3) as usize);
         for p in px.chunks_exact(4) {
@@ -87,7 +90,7 @@ pub fn pages(path: &Path) -> Option<u32> {
     pdf(path).ok()?.PageCount().ok()
 }
 
-/// PDF의 한 쪽을 그린다. 쪽은 0부터 센다
+/// Draws one page of a PDF. Pages count from 0.
 pub fn page(path: &Path, n: u32, size: u32) -> Option<RgbImage> {
     let draw = || -> Win<Vec<u8>> {
         let page = pdf(path)?.GetPage(n)?;
@@ -107,7 +110,7 @@ pub fn page(path: &Path, n: u32, size: u32) -> Option<RgbImage> {
 
 type Log = Rc<RefCell<Vec<(String, Result<Option<PathBuf>, &'static str>)>>>;
 
-/// 지우기 직전에 휴지통으로 가는지 확인한다. 휴지통으로 가지 않으면 멈춘다
+/// Checks right before deleting that the file really goes to the Recycle Bin, and stops if it doesn't
 #[implement(IFileOperationProgressSink)]
 struct Watch {
     log: Log,
@@ -156,7 +159,7 @@ impl IFileOperationProgressSink_Impl for Watch_Impl {
     fn ResumeTimer(&self) -> Win<()> { Ok(()) }
 }
 
-/// 휴지통으로 보낸다. 휴지통으로 가지 않는 파일은 지우지 않고 "nobin"을 돌려준다
+/// Moves to the Recycle Bin. A file that wouldn't go there is left alone and "nobin" is returned.
 pub fn trash(path: &Path) -> Result<Option<PathBuf>, &'static str> {
     let log: Log = Default::default();
     let run = || -> Win<()> {
@@ -189,17 +192,17 @@ fn volume(p: &Path) -> Option<Vec<u16>> {
     Some(b)
 }
 
-/// 이 파일이 있는 드라이브에 휴지통이 있는지. USB 메모리와 네트워크 드라이브에는 없다
+/// Whether the drive holding this file has a Recycle Bin. USB sticks and network drives don't.
 pub fn has_bin(p: &Path) -> bool {
     volume(p).is_some_and(|v| unsafe { GetDriveTypeW(PCWSTR(v.as_ptr())) } == DRIVE_FIXED)
 }
 
-/// 한글 이름의 자모를 풀어서 보여 주는 드라이브인지. Windows에는 없다
+/// Whether the drive reports Hangul names in decomposed form. Never on Windows.
 pub fn apart(_: &Path) -> bool {
     false
 }
 
-/// 이름을 바꾸듯 옮긴다. 같은 이름이 있으면 덮어쓰지 않고 실패한다
+/// Moves by renaming. Fails instead of overwriting.
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     unsafe { MoveFileExW(PCWSTR(wide(from).as_ptr()), PCWSTR(wide(to).as_ptr()), MOVEFILE_WRITE_THROUGH) }.map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xffff))
 }
@@ -213,13 +216,13 @@ pub fn screenshots() -> Option<PathBuf> {
     }
 }
 
-/// 이 PC에 달린 드라이브. 네트워크와 USB는 저장 위치 목록에서 따로 고른다
+/// Drives on this PC. Network and USB drives are chosen separately in the source list.
 pub fn fixed() -> Vec<PathBuf> {
     let set = unsafe { GetLogicalDrives() };
     (0..26u8).filter(|i| set >> i & 1 == 1).map(|i| format!("{}:\\", (b'A' + i) as char)).filter(|r| unsafe { GetDriveTypeW(&HSTRING::from(r)) } == DRIVE_FIXED).map(PathBuf::from).collect()
 }
 
-/// Steam은 찍은 화면을 자기 폴더 안에 둔다
+/// Steam keeps screenshots in its own folder
 pub fn steam() -> Option<PathBuf> {
     if std::env::var_os("KEEPSKIP_HOME").is_some() {
         return None;
@@ -227,13 +230,36 @@ pub fn steam() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("ProgramFiles(x86)")?).join("Steam"))
 }
 
-/// 이 컴퓨터가 쓰는 프로그램으로 연다
+/// Opens in the computer's default program
 pub fn open(path: &Path) -> bool {
     let p = HSTRING::from(path);
     unsafe { ShellExecuteW(None, w!("open"), &p, None, None, SW_SHOWNORMAL) }.0 as isize > 32
 }
 
-/// Apple 메모는 Mac에만 있다
+/// Shows the file in File Explorer
+pub fn reveal(path: &Path) -> bool {
+    enter();
+    let Some(at) = pidl(path) else { return false };
+    unsafe {
+        let ok = SHOpenFolderAndSelectItems(at, None, 0).is_ok();
+        ILFree(Some(at));
+        ok
+    }
+}
+
+fn pidl(path: &Path) -> Option<*mut Common::ITEMIDLIST> {
+    let p = unsafe { ILCreateFromPathW(&HSTRING::from(path)) };
+    (!p.is_null()).then_some(p)
+}
+
+/// Whether Explorer recognizes this path
+#[cfg(test)]
+pub fn found(path: &Path) -> bool {
+    enter();
+    pidl(path).inspect(|p| unsafe { ILFree(Some(*p)) }).is_some()
+}
+
+/// Apple Notes only exists on a Mac
 pub fn has_notes() -> bool {
     false
 }
@@ -246,7 +272,7 @@ pub fn apple_notes(_: &std::sync::atomic::AtomicBool) -> Result<String, &'static
     Err("off")
 }
 
-/// 시스템이 깔린 드라이브를 뺀 나머지 드라이브
+/// Every drive except the system one
 pub fn drives() -> Vec<(PathBuf, String)> {
     let home = std::env::var("SystemDrive").unwrap_or("C:".into()).to_uppercase();
     let set = unsafe { GetLogicalDrives() };
@@ -260,21 +286,26 @@ pub fn drives() -> Vec<(PathBuf, String)> {
         let mut name = [0u16; 261];
         unsafe { GetVolumeInformationW(&root, Some(&mut name), None, None, None, None).ok()? };
         let name = String::from_utf16_lossy(&name[..name.iter().position(|c| *c == 0).unwrap_or(0)]);
-        let what = if kind == DRIVE_FIXED { "드라이브" } else if kind == DRIVE_REMOTE { "네트워크 드라이브" } else { "USB 드라이브" };
+        let what = if kind == DRIVE_FIXED { "Drive" } else if kind == DRIVE_REMOTE { "Network drive" } else { "USB drive" };
         Some((PathBuf::from(format!("{letter}\\")), format!("{} ({letter})", if name.is_empty() { what } else { &name })))
     }).collect()
 }
 
-/// 파일이 다른 기기와 맞춰지는 클라우드 폴더 안에 있으면 그 이름과 폴더
+/// If the file is in a cloud folder that syncs with other devices, that folder and its name
 pub fn clouds() -> Vec<(&'static str, PathBuf)> {
     let mut l: Vec<(&str, PathBuf)> = ["OneDriveConsumer", "OneDriveCommercial", "OneDrive"].iter().filter_map(|k| std::env::var_os(k)).map(|p| ("OneDrive", PathBuf::from(p))).collect();
     if let Some(h) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
-        l.extend([("iCloud Drive", h.join("iCloudDrive")), ("iCloud 사진", h.join("Pictures").join("iCloud Photos")), ("iCloud 사진", h.join("iCloudPhotos")), ("Dropbox", h.join("Dropbox"))]);
+        l.extend([("iCloud Drive", h.join("iCloudDrive")), ("iCloud Photos", h.join("Pictures").join("iCloud Photos")), ("iCloud Photos", h.join("iCloudPhotos")), ("Dropbox", h.join("Dropbox"))]);
     }
     l
 }
 
-/// Windows에서는 맞추는 폴더가 모두 `clouds`의 폴더 안에 있다
+/// On Windows, every synced folder is inside one of `clouds`
 pub fn synced() -> Vec<(&'static str, PathBuf)> {
     Vec::new()
+}
+
+/// The preferred languages from Windows Settings. The page only knows the display language, which can be different.
+pub fn languages() -> Vec<String> {
+    windows::System::UserProfile::GlobalizationPreferences::Languages().map(|l| l.into_iter().map(|s| s.to_string()).collect()).unwrap_or_default()
 }

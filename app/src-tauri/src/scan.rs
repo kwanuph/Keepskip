@@ -1,4 +1,4 @@
-//! 고른 폴더를 훑어 파일의 종류, 날짜, 크기, 위치를 읽는다. 온라인 전용 파일은 열지 않는다.
+//! Walks a chosen folder and reads each file's kind, date, size and location. Cloud-only files are never opened.
 
 use crate::notes::{self, Note};
 use crate::os;
@@ -16,25 +16,25 @@ pub struct Found {
     pub born: i64,
     pub kind: &'static str,
     pub cloud: bool,
-    /// 한곳에서 꺼낸 여러 메모 가운데 하나면 그 메모
+    /// Set when this is one of several notes from the same place
     pub note: Option<Note>,
 }
 
-/// 폴더 하나를 훑어 찾은 것
+/// What was found in one folder
 #[derive(Default)]
 pub struct Walk {
     pub files: Vec<Found>,
-    /// 메모 여러 개가 든 파일(.enex)
+    /// Files that hold several notes (.enex)
     pub packs: Vec<Found>,
-    /// 안에 있는 Obsidian 보관함
+    /// Obsidian vaults inside it
     pub vaults: Vec<PathBuf>,
 }
 
 #[derive(Default, Clone)]
 pub struct Meta {
-    /// 찍거나 만든 때. 그곳의 시계가 가리키던 시각을 그대로 밀리초로 적는다
+    /// When it was taken or made, as local clock time in milliseconds
     pub t: i64,
-    /// 카메라가 적어 둔 시각인지
+    /// Whether the camera recorded the time
     pub exact: bool,
     pub w: i64,
     pub h: i64,
@@ -42,11 +42,11 @@ pub struct Meta {
     pub lon: Option<f64>,
     pub secs: Option<f64>,
     pub body: Option<String>,
-    /// 메모를 마지막으로 고친 때. 쓴 때와 같으면 적지 않는다
+    /// When the note was last edited. Left out if it's the same as when it was written.
     pub edit: Option<i64>,
-    /// 파일 이름 대신 보일 메모의 제목
+    /// The note's title, shown instead of a file name
     pub title: Option<String>,
-    /// 정리할 것이 아닌 파일. 내보낸 폴더에 섞인 설정 파일 같은 것
+    /// Not something to sort, like the settings files mixed into an export
     pub skip: bool,
 }
 
@@ -57,16 +57,16 @@ const DOC: &[&str] = &["pdf", "docx", "doc", "hwp", "hwpx", "xlsx", "xls", "csv"
 const VOICE: &[&str] = &["m4a", "amr", "3ga", "wav", "aac", "ogg", "opus", "mp3", "caf"];
 const MEMO: &[&str] = &["txt", "md", "markdown"];
 
-/// 읽지 않는 폴더. 프로그램이 쓰는 곳이라 파일을 옮기거나 지우면 프로그램이 열리지 않을 수 있다
+/// Folders that are never read. Programs rely on them, and moving or deleting files there could break something.
 const SKIP: &[&str] = &["$recycle.bin", "system volume information", "node_modules", "windows", "program files", "program files (x86)", "programdata", "appdata", "library", "recovery"];
 const PACKED: &[&str] = &["photoslibrary", "app", "bundle", "lrdata", "lrlibrary", "fcpbundle", "imovielibrary", "aplibrary", "framework"];
 
-/// 읽지 않는 폴더의 이름인지. 소문자로 받는다
+/// Whether this folder name is skipped. Expects lowercase.
 pub fn closed(name: &str) -> bool {
     SKIP.contains(&name) || PACKED.contains(&ext(name).as_str())
 }
 
-/// Mac에서 온 파일은 한글 이름의 자모가 풀려 있기도 하다. 비교하거나 화면에 보일 때는 합친다. 파일을 여는 경로는 그대로 쓴다
+/// Files from a Mac can have decomposed Hangul names. Compose them for comparing and display, and leave the path as is.
 pub fn joined(s: &str) -> String {
     s.nfc().collect()
 }
@@ -79,7 +79,7 @@ pub fn ext(p: &str) -> String {
     Path::new(p).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase()
 }
 
-/// 확장자와 이름, 놓인 폴더로 종류를 가른다
+/// Works out the kind from the extension, name and folder
 pub fn kind(path: &str) -> Option<&'static str> {
     let e = ext(path);
     let e = e.as_str();
@@ -93,10 +93,10 @@ pub fn kind(path: &str) -> Option<&'static str> {
     list.iter().find(|(l, _)| l.contains(&e)).map(|(_, k)| *k)
 }
 
-/// 화면을 찍는 프로그램들의 이름. 폴더 이름이 이와 같으면 그 안의 그림은 스크린샷으로, 동영상은 화면 녹화로 본다
+/// Screen capture programs. In a folder with one of these names, images count as screenshots and videos as screen recordings.
 const TOOLS: &[&str] = &["sharex", "lightshot", "picpick", "픽픽", "알캡처", "alcapture", "칼무리", "kalmuri", "greenshot", "snipaste", "flameshot", "gyazo", "bandicam", "반디캠", "fraps", "radeon relive"];
 
-/// 이름이 그 말로 시작하고 뒤에 숫자나 기호만 이어지는지
+/// Whether the name starts with this word followed only by digits or symbols
 fn only(name: &str, word: &str) -> bool {
     name.strip_prefix(word).is_some_and(|r| !r.contains(char::is_alphabetic))
 }
@@ -113,26 +113,26 @@ fn shot(path: &str) -> bool {
     let by_name = ["screenshot", "screen shot", "screen_shot", "screencapture", "screen capture", "스크린샷", "화면 캡처", "화면캡처", "화면 캡쳐", "화면캡쳐", "캡처", "캡쳐", "snipaste", "bandicam 20"];
     let by_dir = ["screenshots", "스크린샷", "screen shots", "화면 캡처", "화면 캡쳐"];
     by_name.iter().any(|s| name.starts_with(s)) || only(&name, "capture") || dirs.iter().any(|d| {
-        // Xbox Game Bar는 찍은 화면을 Captures 폴더에 PNG로 둔다
+        // Xbox Game Bar saves screenshots as PNG in Captures
         by_dir.contains(&d.as_str()) || TOOLS.contains(&d.as_str()) || d == "captures" && ext(path) == "png"
     })
 }
 
-/// 화면이나 게임을 녹화한 동영상인지
+/// Whether this is a screen or game recording
 pub fn recorded(path: &str) -> bool {
     let (name, dirs) = parts(path);
     let by_name = ["screen recording", "screen_recording", "screenrecord", "screen-20", "화면 녹화", "화면녹화", "화면 기록", "rpreplay", "bandicam 20"];
     let by_dir = ["screen recordings", "화면 녹화", "captures"];
-    // OBS는 녹화를 시작한 때만 이름으로 쓴다. 2025-07-19 08-12-05
+    // OBS names recordings by start time only: 2025-07-19 08-12-05
     let clock = name.strip_prefix("replay ").unwrap_or(&name);
     let obs = clock.len() == 19 && clock.bytes().enumerate().all(|(i, b)| match i { 4 | 7 | 13 | 16 => b == b'-', 10 => b == b' ' || b == b'_', _ => b.is_ascii_digit() });
     by_name.iter().any(|s| name.starts_with(s)) || name.ends_with(".dvr") || obs || dirs.iter().any(|d| by_dir.contains(&d.as_str()) || TOOLS.contains(&d.as_str()))
 }
 
-/// 휴대폰 화면의 크기. 이름이 바뀐 스크린샷을 알아보는 데 쓴다
+/// Phone screen sizes, used to spot renamed screenshots
 const SCREENS: &[(u32, u32)] = &[(640, 1136), (750, 1334), (828, 1792), (1080, 2316), (1080, 2340), (1080, 2400), (1125, 2436), (1170, 2532), (1179, 2556), (1206, 2622), (1242, 2208), (1242, 2688), (1260, 2736), (1284, 2778), (1290, 2796), (1320, 2868), (1440, 3088), (1440, 3120), (1440, 3200)];
 
-/// 이름으로는 모르는 PNG가 스크린샷인지. 파일 앞에 적힌 설명을 먼저 보고, 없으면 크기와 이름을 함께 본다
+/// Whether a PNG with an unhelpful name is a screenshot. Checks the description inside the file first, then the size and name.
 pub fn screen(path: &str) -> bool {
     let read = || -> Option<bool> {
         let mut f = BufReader::new(File::open(path).ok()?);
@@ -150,7 +150,7 @@ pub fn screen(path: &str) -> bool {
             if k == b"IDAT" || k == b"IEND" {
                 break;
             }
-            // iPhone, iPad, Mac은 여기에 Screenshot이라고 적는다
+            // iPhone, iPad and Mac write "Screenshot" here
             if [b"eXIf", b"iTXt", b"tEXt"].contains(&&c[4..8].try_into().unwrap()) && n < 1 << 16 {
                 let mut b = vec![0u8; n as usize];
                 f.read_exact(&mut b).ok()?;
@@ -167,7 +167,7 @@ pub fn screen(path: &str) -> bool {
     read().unwrap_or(false)
 }
 
-/// 카메라나 메신저가 붙인 이름인지. 사람이 지은 이름이면 그린 그림일 수 있다
+/// Whether a camera or messenger made up this name. If a person named it, it may be a drawing.
 fn plain_name(path: &str) -> bool {
     let (name, _) = parts(path);
     let word: String = name.chars().filter(|c| c.is_alphabetic()).collect();
@@ -178,17 +178,17 @@ pub fn millis(t: SystemTime) -> i64 {
     t.duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-/// 절대 시각을 이 컴퓨터의 시계가 가리킨 시각으로 바꾼다
+/// Converts absolute time to this computer's local clock time
 pub fn wall(ms: i64) -> i64 {
     DateTime::from_timestamp_millis(ms).map(|d| d.with_timezone(&Local).naive_local().and_utc().timestamp_millis()).unwrap_or(ms)
 }
 
-/// `root` 아래의 파일을 찾는다. `other`는 따로 고른 폴더라 여기서는 읽지 않는다
+/// Finds files under `root`. `other` holds folders chosen separately, which aren't read here.
 pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mut dyn FnMut(usize) -> bool) -> std::io::Result<Walk> {
     let mut out = Vec::new();
     let mut all = Walk::default();
     let mut dirs = vec![root.to_path_buf()];
-    let first = fs::read_dir(root)?; // 허용받지 못한 폴더는 여기서 알 수 있다
+    let first = fs::read_dir(root)?; // This is where we find out a folder isn't permitted
     drop(first);
     while let Some(dir) = dirs.pop() {
         if !go(out.len()) {
@@ -196,7 +196,7 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
         }
         let Ok(list) = fs::read_dir(&dir) else { continue };
         let list: Vec<_> = list.flatten().collect();
-        // 개발 폴더는 통째로 건너뛴다
+        // Skip development folders entirely
         if dir != root && list.iter().any(|e| matches!(e.file_name().to_str(), Some(".git" | "node_modules"))) {
             continue;
         }
@@ -217,7 +217,7 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
             let path = e.path();
             if m.is_dir() {
                 let low = name.to_lowercase();
-                let small = low == "thumbnails" && dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("screenshots")); // Steam이 스크린샷마다 하나씩 만드는 작은 그림
+                let small = low == "thumbnails" && dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("screenshots")); // The small copy Steam makes of every screenshot
                 if !closed(&low) && !other.contains(&path) && !small {
                     dirs.push(path);
                 }
@@ -226,9 +226,9 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
             let Some(path) = path.to_str() else { continue };
             let pack = ext(path) == "enex" && want("memo");
             let Some(k) = (if pack { Some("memo") } else { kind(path) }) else { continue };
-            let film = k == "video" && !want(k) && want("photo") && ext(path) == "mov"; // 라이브 포토의 동영상일 수 있다
-            let maybe = k == "photo" && !want(k) && want("shot") && ext(path) == "png"; // 이름이 바뀐 스크린샷일 수 있다
-            // 메모는 한두 낱말일 때도 있다
+            let film = k == "video" && !want(k) && want("photo") && ext(path) == "mov"; // May be the video half of a Live Photo
+            let maybe = k == "photo" && !want(k) && want("shot") && ext(path) == "png"; // May be a renamed screenshot
+            // A note can be just a word or two
             if !want(k) && !film && !maybe || m.len() < if k == "memo" { 1 } else { 64 } {
                 continue;
             }
@@ -243,7 +243,7 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
             };
             if film { films.push(f) } else if pack { all.packs.push(f) } else { out.push(f) }
         }
-        // 동영상을 고르지 않았어도 사진과 이름이 같은 것은 함께 읽는다. 지우거나 옮길 때 혼자 남지 않게 한다
+        // Videos that share a photo's name are read even if videos weren't chosen, so they aren't left behind when the photo is moved or deleted
         if !films.is_empty() {
             let stem = |f: &Found| Path::new(&f.path).file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
             let names: std::collections::HashSet<String> = out[from..].iter().filter(|f| f.kind == "photo").map(stem).collect();
@@ -276,7 +276,7 @@ pub fn meta(f: &Found) -> Meta {
     }
     let name = Path::new(&f.path).file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let file = wall(if f.born > 0 { f.mtime.min(f.born) } else { f.mtime });
-    // 날짜만 적혀 있으면, 같은 날 저장된 파일은 저장한 시각을 쓴다
+    // If only the date is known and the file was saved that day, use the time it was saved
     let day = |t: i64| [file, wall(f.mtime)].into_iter().find(|w| w.div_euclid(86_400_000) == t.div_euclid(86_400_000)).unwrap_or(t + 43_200_000);
     if let Some((t, x)) = page.made {
         (m.t, m.exact) = (if x { t } else { day(t) }, true);
@@ -290,7 +290,7 @@ pub fn meta(f: &Found) -> Meta {
     }
     if f.kind == "memo" {
         m.body = Some(page.body).filter(|b| !b.is_empty());
-        // 내보내거나 받은 파일의 고친 때는 글을 고친 때가 아니다
+        // The modified time of an exported or downloaded file isn't when the text was edited
         let export = notes::notion(&f.path);
         m.edit = page.edit.or((!export).then(|| wall(f.mtime))).and_then(|e| later(e, m.t));
         if export {
@@ -300,7 +300,7 @@ pub fn meta(f: &Found) -> Meta {
     m
 }
 
-/// 쓴 때보다 1분 넘게 지나서 고쳤을 때만 고친 때를 적는다
+/// Records the edit time only if it's more than a minute after writing
 fn later(edit: i64, made: i64) -> Option<i64> {
     (edit - made >= 60_000).then_some(edit)
 }
@@ -357,7 +357,7 @@ fn picture(path: &str, m: &mut Meta) {
     }
 }
 
-/// MP4, MOV, M4A 안에 적힌 만든 때, 길이, 화면 크기
+/// Creation time, duration and frame size inside MP4, MOV and M4A
 fn film(path: &str, m: &mut Meta) {
     if !["mp4", "mov", "m4v", "3gp", "m4a", "3ga"].contains(&ext(path).as_str()) {
         return;
@@ -401,7 +401,7 @@ fn boxes(f: &mut File, mut at: u64, end: u64, depth: u8, m: &mut Meta) -> Option
                     if scale > 0 {
                         m.secs = Some(len as f64 / scale as f64);
                     }
-                    // 1904년부터 센 초. 1990년보다 앞이면 적지 않은 것으로 본다
+                    // Seconds since 1904. Anything before 1990 counts as not set.
                     if let Some(s) = made.checked_sub(2_082_844_800).filter(|s| *s > 631_152_000) {
                         m.t = wall(s as i64 * 1000);
                         m.exact = true;
@@ -409,7 +409,7 @@ fn boxes(f: &mut File, mut at: u64, end: u64, depth: u8, m: &mut Meta) -> Option
                 } else {
                     let n = b.len();
                     let (w, h) = (u32_at(n.checked_sub(8)?)? >> 16, u32_at(n - 4)? >> 16);
-                    let turned = u32_at(n.checked_sub(44)?)? == 0; // 세로로 찍은 동영상
+                    let turned = u32_at(n.checked_sub(44)?)? == 0; // Filmed in portrait
                     if w > 0 && h > 0 && m.w == 0 {
                         (m.w, m.h) = if turned { (h as i64, w as i64) } else { (w as i64, h as i64) };
                     }
@@ -427,7 +427,7 @@ fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> Option<i64> {
     day.and_hms_opt(h, mi, s.min(59)).map(|t: NaiveDateTime| t.and_utc().timestamp_millis())
 }
 
-/// 파일 이름에 적힌 날짜. IMG_20250719_123456, 2025-07-19 12.34.56, 20250719 같은 모양을 읽는다. 뒤의 값은 시각까지 적혀 있는지
+/// A date in the file name, such as IMG_20250719_123456, 2025-07-19 12.34.56 or 20250719. The second value says whether it includes a time.
 pub fn dated(name: &str) -> Option<(i64, bool)> {
     let c: Vec<char> = name.chars().collect();
     let digits = |i: usize, n: usize| -> Option<u32> {
@@ -451,7 +451,7 @@ pub fn dated(name: &str) -> Option<(i64, bool)> {
         if after || noon.as_deref() == Some("오전") {
             j += 3;
         }
-        // 시각은 두 자리씩 붙어 있거나, 점이나 줄로 나뉘어 있다
+        // The time is either pairs of digits run together, or split by dots or dashes
         let mut hms = [None; 3];
         for v in &mut hms {
             let n = if c.get(j + 1).is_some_and(char::is_ascii_digit) { 2 } else { 1 };
@@ -486,10 +486,10 @@ mod tests {
         assert_eq!(show("Screenshot 2025-07-19 081205"), Some(("2025-07-19 08:12:05".into(), true)));
         assert_eq!(show("스크린샷 2025-07-19 오후 3.12.45"), Some(("2025-07-19 15:12:45".into(), true)));
         assert_eq!(show("KakaoTalk_20251103_104412345_01"), Some(("2025-11-03 10:44:12".into(), true)));
-        assert_eq!(show("20240229 회의"), Some(("2024-02-29 00:00:00".into(), false)));
+        assert_eq!(show("20240229 meeting"), Some(("2024-02-29 00:00:00".into(), false)));
         assert_eq!(show("20250230"), None);
         assert_eq!(show("DSC01234"), None);
-        assert_eq!(show("견적서 1234567890"), None);
+        assert_eq!(show("quote 1234567890"), None);
     }
 
     #[test]
@@ -500,11 +500,11 @@ mod tests {
         let apart: String = "C:/a/스크린샷 2025-07-19 오후 3.12.45.png".nfd().collect();
         assert_ne!(apart, joined(&apart));
         assert_eq!(kind(&apart), Some("shot"));
-        assert_eq!(kind("C:/a/계약.hwpx"), Some("doc"));
+        assert_eq!(kind("C:/a/contract.hwpx"), Some("doc"));
         assert_eq!(kind("C:/a/setup.exe"), None);
-        assert_eq!(kind("C:/a/Keep/장보기.json"), Some("memo"));
+        assert_eq!(kind("C:/a/Keep/Groceries.json"), Some("memo"));
         assert_eq!(kind("C:/a/package.json"), None);
-        for p in ["Videos/Captures/게임 2025-07-19 08-12-05.png", "Documents/ShareX/Screenshots/2025-07/chrome_a1.png", "Documents/Lightshot/a.png", "Desktop/캡쳐2.png", "Desktop/Capture.PNG", "Steam/userdata/1/760/remote/620/screenshots/20250719081205_1.jpg", "Bandicam/bandicam 2025-07-19 08-12-05-123.jpg"] {
+        for p in ["Videos/Captures/Game 2025-07-19 08-12-05.png", "Documents/ShareX/Screenshots/2025-07/chrome_a1.png", "Documents/Lightshot/a.png", "Desktop/캡쳐2.png", "Desktop/Capture.PNG", "Steam/userdata/1/760/remote/620/screenshots/20250719081205_1.jpg", "Bandicam/bandicam 2025-07-19 08-12-05-123.jpg"] {
             assert_eq!(kind(p), Some("shot"), "{p}");
         }
         for p in ["Pictures/captured moment.jpg", "Videos/Captures/IMG_1.jpg", "Pictures/Capture One/a.jpg"] {
@@ -514,13 +514,13 @@ mod tests {
 
     #[test]
     fn recordings() {
-        for p in ["Videos/Screen Recordings/a.mp4", "Videos/2025-07-19 08-12-05.mkv", "Videos/Replay 2025-07-19 08-12-05.mkv", "Desktop/게임 2025.07.19 - 08.12.05.03.DVR.mp4", "Downloads/Screen_Recording_20250719_081205_Chrome.mp4", "DCIM/RPReplay_Final1752912725.MP4", "Desktop/화면 기록 2025-07-19 오전 8.12.05.mov"] {
+        for p in ["Videos/Screen Recordings/a.mp4", "Videos/2025-07-19 08-12-05.mkv", "Videos/Replay 2025-07-19 08-12-05.mkv", "Desktop/Game 2025.07.19 - 08.12.05.03.DVR.mp4", "Downloads/Screen_Recording_20250719_081205_Chrome.mp4", "DCIM/RPReplay_Final1752912725.MP4", "Desktop/화면 기록 2025-07-19 오전 8.12.05.mov"] {
             assert!(recorded(p), "{p}");
         }
-        for p in ["Videos/IMG_1.mov", "Videos/20250719_081205.mp4", "Videos/여행/클립.mp4"] {
+        for p in ["Videos/IMG_1.mov", "Videos/20250719_081205.mp4", "Videos/Trip/clip.mp4"] {
             assert!(!recorded(p), "{p}");
         }
-        assert_eq!(show("게임 2025.07.19 - 08.12.05.03.DVR"), Some(("2025-07-19 08:12:05".into(), true)));
+        assert_eq!(show("Game 2025.07.19 - 08.12.05.03.DVR"), Some(("2025-07-19 08:12:05".into(), true)));
         assert_eq!(show("bandicam 2025-07-19 08-12-05-123"), Some(("2025-07-19 08:12:05".into(), true)));
     }
 
@@ -535,10 +535,10 @@ mod tests {
         };
         assert!(screen(&put("IMG_1234.PNG", 1179, 2556)));
         assert!(screen(&put("KakaoTalk_20250719_081205123.png", 1080, 2340)));
-        assert!(!screen(&put("입면 시안.png", 1179, 2556)));
+        assert!(!screen(&put("elevation draft.png", 1179, 2556)));
         let p = put("IMG_1.png", 1920, 1080);
         assert!(!screen(&p));
-        // Mac이 적는 설명이 들어 있으면 크기와 이름에 상관없이 스크린샷이다
+        // With the Mac's own description it's a screenshot, whatever its size or name
         let mut b = fs::read(&p).unwrap();
         let note = b"UserComment\0Screenshot";
         let mut c = (note.len() as u32).to_be_bytes().to_vec();

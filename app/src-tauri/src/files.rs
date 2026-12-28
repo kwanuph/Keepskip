@@ -1,5 +1,5 @@
-//! 원본을 건드리는 일은 모두 여기 있다. 지우기는 휴지통으로 보내고, 옮기기는 옮기기 전 위치를 적어 둔다.
-//! 정리한 뒤에 내용이 바뀐 파일은 건드리지 않는다.
+//! Everything that touches an original file lives here. Deleting goes through the Recycle Bin or Trash, and every move is logged with where the file came from.
+//! Files whose contents changed since they were indexed are left alone.
 
 use crate::{Keep, os, pics, scan, store};
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
@@ -13,7 +13,7 @@ use std::time::SystemTime;
 pub struct Done {
     pub id: i64,
     pub ok: bool,
-    /// 안 된 까닭: gone 파일 없음, changed 내용이 바뀜, cloud 온라인 전용, nobin 휴지통이 없음, busy 다른 프로그램이 쓰는 중
+    /// Why it failed: gone (no file), changed (contents differ), cloud (not downloaded), nobin (no Recycle Bin), busy (in use by another program)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<&'static str>,
 }
@@ -25,13 +25,13 @@ struct Row {
     mtime: i64,
 }
 
-/// 파일과, 그 파일과 함께 다니는 파일
+/// A file and the files that travel with it
 fn rows(db: &Connection, id: i64) -> Sql<Vec<Row>> {
     db.prepare("select id, path, size, mtime from file where (id = ?1 or mate = ?1) and part is null order by id = ?1 desc")?
         .query_map([id], |r| Ok(Row { id: r.get(0)?, path: PathBuf::from(r.get::<_, String>(1)?), size: r.get(2)?, mtime: r.get(3)? }))?.collect()
 }
 
-/// 기록해 둔 그 파일이 맞는지
+/// Whether this is still the file we indexed
 fn check(r: &Row) -> Result<(), &'static str> {
     let m = fs::symlink_metadata(&r.path).map_err(|_| "gone")?;
     if !m.is_file() {
@@ -60,9 +60,9 @@ fn end(db: &Connection, job: i64, state: &str, dst: Option<&Path>) -> Sql<usize>
     db.execute("update job set state = ?, dst = coalesce(?, dst) where id = ?", params![state, dst.map(|p| p.to_string_lossy().into_owned()), job])
 }
 
-/* ---------- 지우기 ---------- */
+/* ---------- Deleting ---------- */
 
-/// `hard`가 아니면 휴지통으로 보낸다. `hard`는 휴지통이 없는 곳에서 사용자가 한 번 더 확인했을 때만 쓴다
+/// Sends to the Recycle Bin unless `hard`. `hard` is only used where there is no bin, after the user has confirmed a second time.
 pub fn delete(keep: &Keep, ids: &[i64], hard: bool, tell: &dyn Fn(usize)) -> Sql<Vec<Done>> {
     os::enter();
     let batch = now();
@@ -70,14 +70,14 @@ pub fn delete(keep: &Keep, ids: &[i64], hard: bool, tell: &dyn Fn(usize)) -> Sql
     for (n, id) in ids.iter().enumerate() {
         let list = rows(&keep.db.lock().unwrap(), *id)?;
         let mut why = if list.is_empty() { Some("gone") } else { None };
-        // 한 쌍인 파일부터 지워서, 도중에 막히면 사진이 남게 한다
+        // Delete the companions first, so the photo survives if we get stuck halfway
         for r in list.iter().rev() {
             let main = r.id == *id;
             let res = check(r).and_then(|_| {
                 if !hard {
                     return Ok(());
                 }
-                // 휴지통이 있는 곳의 파일은 완전히 지우지 않는다
+                // Never delete permanently where a bin exists
                 if os::has_bin(&r.path) && !keep.nobin.lock().unwrap().contains(id) { Err("hasbin") } else { Ok(()) }
             }).and_then(|_| {
                 let job = begin(&keep.db.lock().unwrap(), batch, if hard { "erase" } else { "trash" }, r.id, &r.path, None, None).map_err(|_| "busy")?;
@@ -86,7 +86,7 @@ pub fn delete(keep: &Keep, ids: &[i64], hard: bool, tell: &dyn Fn(usize)) -> Sql
                 res.map(|_| ())
             });
             match res {
-                // 이미 없는 파일은 기록에서만 뺀다
+                // Already gone, so just drop it from the index
                 Ok(()) | Err("gone") => {
                     store::remove(&keep.db.lock().unwrap(), r.id)?;
                     pics::forget(&keep.cache, r.id, r.mtime);
@@ -108,7 +108,7 @@ pub fn delete(keep: &Keep, ids: &[i64], hard: bool, tell: &dyn Fn(usize)) -> Sql
     Ok(out)
 }
 
-/* ---------- 옮기기 ---------- */
+/* ---------- Moving ---------- */
 
 #[derive(Deserialize)]
 pub struct Move {
@@ -116,17 +116,17 @@ pub struct Move {
     folder: String,
 }
 
-/// 폴더 이름으로 쓸 수 없는 글자를 바꾼다. 화면의 dirName과 같은 규칙이다
+/// Replaces characters a folder name can't have. Same rules as dirName in the UI.
 pub fn dir_name(s: &str) -> String {
     let s: String = s.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c }).collect();
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
     let s = s.trim_matches(['.', ' ']);
     let stem = s.split('.').next().unwrap_or("").to_uppercase();
     let taken = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| c.is_ascii_digit()));
-    if s.is_empty() || taken { format!("폴더 {s}").trim().to_string() } else { s.to_string() }
+    if s.is_empty() || taken { format!("Folder {s}").trim().to_string() } else { s.to_string() }
 }
 
-/// 옮길 곳에 같은 이름이 있으면 뒤에 번호를 붙인다. 함께 다니는 파일은 같은 이름을 쓴다. `form`은 드라이브에 맞춘 이름을 돌려준다
+/// Adds a number if the name is taken. Companions share the name. `form` returns the name the way the drive stores it.
 fn free(dir: &Path, list: &[Row], form: &dyn Fn(String) -> String) -> Vec<PathBuf> {
     let mut n = 1;
     loop {
@@ -142,7 +142,7 @@ fn free(dir: &Path, list: &[Row], form: &dyn Fn(String) -> String) -> Vec<PathBu
     }
 }
 
-/// 같은 드라이브면 이름만 바꾸고, 다른 드라이브면 복사해서 내용이 같은지 확인한 뒤 원본을 지운다
+/// Renames on the same drive. Across drives, copies, compares the contents, then removes the original.
 fn carry(from: &Path, to: &Path) -> io::Result<()> {
     match os::rename_new(from, to) {
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {}
@@ -168,7 +168,7 @@ fn carry(from: &Path, to: &Path) -> io::Result<()> {
         f.sync_all()?;
         drop(f);
         if store::sum(from).is_none() || store::sum(from) != store::sum(&part) {
-            return Err(io::Error::other("복사한 내용이 원본과 다릅니다"));
+            return Err(io::Error::other("the copy does not match the original"));
         }
         os::rename_new(&part, to)
     };
@@ -176,7 +176,7 @@ fn carry(from: &Path, to: &Path) -> io::Result<()> {
         let _ = fs::remove_file(&part);
         return Err(e);
     }
-    // 원본을 지우지 못하면 복사한 것을 되돌려, 같은 파일이 둘이 되지 않게 한다
+    // If the original can't be removed, undo the copy so there are never two
     fs::remove_file(from).inspect_err(|_| {
         let _ = fs::remove_file(to);
     })
@@ -219,7 +219,7 @@ pub fn relocate(keep: &Keep, root: &Path, list: &[Move], tell: &dyn Fn(usize)) -
             for (r, to) in all.iter().zip(&to) {
                 let db = keep.db.lock().unwrap();
                 let job = begin(&db, batch, "move", r.id, &r.path, Some(to), fresh.then_some(&*dir)).map_err(fail)?;
-                drop(db); // 큰 파일을 복사하는 동안 화면이 기다리지 않게 한다
+                drop(db); // Keep the window responsive while a large file copies
                 let res = carry(&r.path, to);
                 let db = keep.db.lock().unwrap();
                 end(&db, job, if res.is_ok() { "done" } else { "failed" }, None).map_err(fail)?;
@@ -231,7 +231,7 @@ pub fn relocate(keep: &Keep, root: &Path, list: &[Move], tell: &dyn Fn(usize)) -
                 done.push((r, to, job));
             }
             if why.is_some() {
-                // 한 쌍 가운데 하나라도 막히면 모두 제자리로 돌린다
+                // If one of the set fails, put them all back
                 for (r, to, job) in done.into_iter().rev() {
                     if carry(to, &r.path).is_ok() {
                         let db = keep.db.lock().unwrap();
@@ -247,7 +247,7 @@ pub fn relocate(keep: &Keep, root: &Path, list: &[Move], tell: &dyn Fn(usize)) -
     Ok(Moved { batch, list: out })
 }
 
-/// 옮긴 파일의 새 위치를 적는다. 고친 때를 2초나 10밀리초 단위로만 적는 드라이브도 있어서, 옮긴 뒤의 값을 다시 읽는다
+/// Records the new location. Some drives store modified times to the nearest 2 seconds or 10 ms, so read it back after moving.
 pub fn place(db: &Connection, cache: &Path, id: i64, path: &Path, source: i64) -> Sql<usize> {
     let old: i64 = db.query_row("select mtime from file where id = ?", [id], |r| r.get(0)).optional()?.unwrap_or(0);
     let new = fs::symlink_metadata(path).and_then(|m| m.modified()).map(scan::millis).unwrap_or(old);
@@ -257,13 +257,13 @@ pub fn place(db: &Connection, cache: &Path, id: i64, path: &Path, source: i64) -
     db.execute("update file set path = ?, source = ?, mtime = ?, lost = 0 where id = ?", params![path.to_string_lossy(), source, new, id])
 }
 
-/// 이 파일이 들어 있는 고른 폴더. 겹치면 더 안쪽 폴더를 쓴다
+/// The chosen source this file belongs to. If sources overlap, the innermost one wins.
 fn home_of(db: &Connection, path: &Path) -> Sql<Option<i64>> {
     let l: Vec<(i64, String)> = db.prepare("select id, path from source")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?;
     Ok(l.into_iter().filter(|(_, p)| path.starts_with(p)).max_by_key(|(_, p)| p.len()).map(|s| s.0))
 }
 
-/// 한 번에 옮긴 파일을 모두 제자리로 돌린다
+/// Puts back every file from one move
 pub fn undo(keep: &Keep, batch: i64) -> Sql<Vec<Done>> {
     let jobs: Vec<(i64, i64, String, String, Option<String>)> = keep.db.lock().unwrap().prepare("select id, file, src, dst, made from job where batch = ? and kind = 'move' and state = 'done' order by id desc")?
         .query_map([batch], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<Sql<_>>()?;
@@ -286,7 +286,7 @@ pub fn undo(keep: &Keep, batch: i64) -> Sql<Vec<Done>> {
                 place(&db, &keep.cache, id, &src, h)?;
             }
         }
-        // 옮기면서 새로 만든 폴더는 비어 있을 때만 지운다
+        // Remove the folders we created, but only if they're empty
         if let Some(d) = made {
             let _ = fs::remove_dir(d);
         }
@@ -295,7 +295,7 @@ pub fn undo(keep: &Keep, batch: i64) -> Sql<Vec<Done>> {
     Ok(out)
 }
 
-/// 옮기는 도중에 앱이 꺼졌다면, 파일이 지금 있는 곳을 보고 기록을 맞춘다
+/// If the app closed mid-move, check where each file really is and correct the log
 pub fn recover(db: &Connection, cache: &Path) -> Sql<()> {
     let jobs: Vec<(i64, String, i64, String, Option<String>)> = db.prepare("select id, kind, file, src, dst from job where state = 'start'")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<Sql<_>>()?;
     for (job, kind, file, src, dst) in jobs {
@@ -322,11 +322,11 @@ mod tests {
 
     #[test]
     fn folder_names() {
-        assert_eq!(dir_name("통영 여행"), "통영 여행");
-        assert_eq!(dir_name("2025/07: 제주?"), "2025 07 제주");
-        assert_eq!(dir_name("회의."), "회의");
+        assert_eq!(dir_name("Road trip"), "Road trip");
+        assert_eq!(dir_name("2025/07: Lisbon?"), "2025 07 Lisbon");
+        assert_eq!(dir_name("Meetings."), "Meetings");
         assert_eq!(dir_name("../../Windows"), "Windows");
-        assert_eq!(dir_name("con"), "폴더 con");
-        assert_eq!(dir_name("..."), "폴더");
+        assert_eq!(dir_name("con"), "Folder con");
+        assert_eq!(dir_name("..."), "Folder");
     }
 }

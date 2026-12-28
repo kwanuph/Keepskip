@@ -36,12 +36,13 @@
     "macOS": {
       "minimumSystemVersion": "12.3",
       "signingIdentity": "-",
-      "entitlements": "entitlements.plist"
+      "entitlements": "entitlements.plist",
+      "files": { "Resources/ko.lproj": "lproj/ko.lproj", "Resources/en.lproj": "lproj/en.lproj", "Resources/ja.lproj": "lproj/ja.lproj", "Resources/zh-Hans.lproj": "lproj/zh-Hans.lproj", "Resources/zh-Hant.lproj": "lproj/zh-Hant.lproj", "Resources/es.lproj": "lproj/es.lproj", "Resources/fr.lproj": "lproj/fr.lproj", "Resources/de.lproj": "lproj/de.lproj" }
     },
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["Korean"],
+        "languages": ["English", "Korean", "Japanese", "SimpChinese", "TradChinese", "Spanish", "French", "German"],
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
         "sidebarImage": "installer/sidebar.bmp",

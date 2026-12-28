@@ -1,6 +1,6 @@
-//! Windows의 창. 제목 표시줄 없이 창 단추를 화면 안에 그린다.
-//! 끌기와 두 번 누르기는 화면(base.js)이 알려 주고, 그림자와 크기 조절은 tao가 맡는다.
-//! 최대화 단추 위에는 보이지 않는 작은 창을 둔다. 그래야 Windows가 최대화 단추로 알고 창 배치를 보여 준다.
+//! The window on Windows. There's no title bar; the page draws the window buttons.
+//! The page (base.js) reports drags and double-clicks. tao handles the shadow and resizing.
+//! A small invisible window sits over the maximize button so Windows recognizes it and offers snap layouts.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
@@ -11,7 +11,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TME_NONCLIENT, TRAC
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
-/// 화면에 알릴 곳과, 창의 오른쪽 끝에서 잰 최대화 단추의 자리 [오른쪽 여백, 너비, 높이]
+/// Where to send events, and the maximize button measured from the right edge: [right margin, width, height]
 static SPOT: Mutex<Option<(Channel<&'static str>, [f64; 3])>> = Mutex::new(None);
 static OVER: AtomicIsize = AtomicIsize::new(0);
 static INSIDE: AtomicBool = AtomicBool::new(false);
@@ -28,7 +28,7 @@ fn top(win: &WebviewWindow) -> Option<HWND> {
     win.hwnd().ok().map(|h| HWND(h.0 as _))
 }
 
-/// 화면이 최대화 단추를 그린 자리를 알려 주면 그 위에 덮는다
+/// The page reports where it drew the maximize button, and we cover that spot
 pub fn cover(win: &WebviewWindow, at: [f64; 3], to: Channel<&'static str>) {
     let Some(parent) = top(win) else { return };
     *SPOT.lock().unwrap() = Some((to, at));
@@ -37,7 +37,7 @@ pub fn cover(win: &WebviewWindow, at: [f64; 3], to: Channel<&'static str>) {
         unsafe {
             RegisterClassW(&class);
             let Ok(h) = CreateWindowExW(WS_EX_LAYERED, class.lpszClassName, w!(""), WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0, Some(parent), None, None, None) else { return };
-            // 완전히 투명하면 마우스가 지나쳐 버린다
+            // A fully transparent window lets the mouse fall through
             let _ = SetLayeredWindowAttributes(h, COLORREF(0), 1, LWA_ALPHA);
             OVER.store(h.0 as isize, Relaxed);
         }
@@ -46,7 +46,15 @@ pub fn cover(win: &WebviewWindow, at: [f64; 3], to: Channel<&'static str>) {
     place(win);
 }
 
-/// 창의 크기나 배율이 바뀔 때마다 부른다
+/// Moves the cover when the display scale changes
+pub fn spot(win: &WebviewWindow, at: [f64; 3]) {
+    if let Some(s) = SPOT.lock().unwrap().as_mut() {
+        s.1 = at;
+    }
+    place(win);
+}
+
+/// Called whenever the window's size or scale changes
 pub fn place(win: &WebviewWindow) {
     let Some(parent) = top(win) else { return };
     let over = HWND(OVER.load(Relaxed) as _);
@@ -77,7 +85,7 @@ pub fn menu(win: &WebviewWindow) {
     }
 }
 
-/// 제목 표시줄을 오른쪽 단추로 눌렀을 때 나오는 창 메뉴. 말과 순서는 Windows가 정한다
+/// The window menu shown on right-clicking the title bar. Windows picks the wording and order.
 unsafe fn popup(win: HWND) {
     unsafe {
         let m = GetSystemMenu(win, false);

@@ -1,0 +1,7 @@
+NSAppleEventsUsageDescription = "用於讀取備忘錄中的內容，並與照片一起整理。";
+NSDesktopFolderUsageDescription = "用於整理桌面中的照片和文件。";
+NSDocumentsFolderUsageDescription = "用於整理「文件」檔案夾中的照片和文件。";
+NSDownloadsFolderUsageDescription = "用於整理「下載項目」檔案夾中的照片和文件。";
+NSRemovableVolumesUsageDescription = "用於整理外接磁碟機中的照片和文件。";
+NSNetworkVolumesUsageDescription = "用於整理網路磁碟機中的照片和文件。";
+NSFileProviderDomainUsageDescription = "用於整理雲端檔案夾中的照片和文件。";

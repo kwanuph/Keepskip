@@ -1,10 +1,13 @@
-//! 고른 저장 위치 밖에 흩어진 사진과 스크린샷을 찾는다. 파일을 열지 않고 이름과 크기만 보며, 찾은 폴더를 고르기 전에는 아무것도 기록하지 않는다.
+//! Finds photos and screenshots scattered outside the chosen sources. Looks only at names and sizes, never opens a file, and records nothing until a folder is chosen.
 
-use crate::{os, scan};
+use crate::scan::{self, Found};
+use crate::os;
+use rayon::prelude::*;
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub const KINDS: [&str; 6] = ["photo", "video", "shot", "memo", "doc", "voice"];
 
@@ -12,7 +15,7 @@ pub const KINDS: [&str; 6] = ["photo", "video", "shot", "memo", "doc", "voice"];
 pub struct Place {
     pub path: PathBuf,
     pub name: String,
-    /// KINDS 순서의 개수
+    /// Counts, in KINDS order
     pub n: [u32; 6],
 }
 
@@ -21,7 +24,7 @@ struct Node {
     up: usize,
     own: [u32; 6],
     sum: [u32; 6],
-    /// 프로그램에 딸린 아이콘이 아니라 정리할 만한 파일인지
+    /// Whether this is worth sorting rather than an icon that came with a program
     good: [u32; 6],
 }
 
@@ -29,8 +32,8 @@ fn low(p: &Path) -> String {
     p.to_string_lossy().trim_end_matches(['/', '\\']).to_lowercase()
 }
 
-/// `roots` 아래를 훑어 고른 종류의 파일이 모인 폴더를 돌려준다. `skip`은 이미 목록에 있는 곳이라 보지 않고,
-/// `open`은 드라이브나 사용자 폴더처럼 통째로 고르기에는 너무 넓은 곳이라 그 아래 폴더로 나눈다. `steam`은 Steam이 깔린 곳
+/// Walks `roots` and returns folders that hold files of the chosen kinds. `skip` is already in the list.
+/// `open` covers places too broad to pick whole, like a drive or the home folder, so results are split into the folders below. `steam` is where Steam is installed.
 pub fn look(roots: &[PathBuf], open: &[PathBuf], skip: &[PathBuf], kinds: &[String], steam: Option<PathBuf>, go: &mut dyn FnMut(usize) -> bool) -> Option<Vec<Place>> {
     let skip: HashSet<String> = skip.iter().map(|p| low(p)).collect();
     let open: HashSet<String> = open.iter().map(|p| low(p)).collect();
@@ -54,7 +57,7 @@ pub fn look(roots: &[PathBuf], open: &[PathBuf], skip: &[PathBuf], kinds: &[Stri
             if at > 0 && list.iter().any(|(n, _)| n == ".git" || n == "node_modules" || n == ".obsidian") {
                 continue;
             }
-            // 프로그램이 깔린 폴더의 그림은 그 프로그램의 것이다. Steam은 그 안에 스크린샷을 둔다
+            // Images inside a program's folder belong to that program. Steam keeps screenshots in its own.
             if !open.contains(&low(&dir)) && list.iter().any(|(n, _)| n.ends_with(".dll")) {
                 if list.iter().any(|(n, _)| n == "steam.exe") {
                     steam.push(dir);
@@ -80,7 +83,7 @@ pub fn look(roots: &[PathBuf], open: &[PathBuf], skip: &[PathBuf], kinds: &[Stri
                 let kind = if scan::ext(&name) == "enex" { Some("memo") } else { path.to_str().and_then(scan::kind) };
                 let Some(k) = kind.and_then(|k| KINDS.iter().position(|x| *x == k)).filter(|k| want[*k]) else { continue };
                 all[at].own[k] += 1;
-                all[at].good[k] += (m.len() >= [100_000, 300_000, 5_000, 1, 1_000, 1_000][k]) as u32;
+                all[at].good[k] += (m.len() >= LEAST[k]) as u32;
             }
         }
         for i in (0..all.len()).rev() {
@@ -100,7 +103,7 @@ pub fn look(roots: &[PathBuf], open: &[PathBuf], skip: &[PathBuf], kinds: &[Stri
         for i in 1..all.len() {
             down[all[i].up].push(i);
         }
-        // 사진은 몇 장 이상 모여 있을 때만 정리할 폴더로 본다
+        // Photos only count once there are a few together
         let worth = |n: &Node| n.good[0] >= 3 || n.good[1..].iter().any(|g| *g > 0);
         let mut todo = vec![0];
         while let Some(mut i) = todo.pop() {
@@ -108,7 +111,7 @@ pub fn look(roots: &[PathBuf], open: &[PathBuf], skip: &[PathBuf], kinds: &[Stri
                 todo.extend(down[i].iter().filter(|c| worth(&all[**c])));
                 continue;
             }
-            // 파일이 한 갈래에만 있으면 그 폴더까지 내려간다
+            // If the files are all down one branch, descend to that folder
             while all[i].own.iter().all(|n| *n == 0) {
                 let mut l = down[i].iter().filter(|c| all[**c].sum.iter().any(|n| *n > 0));
                 match (l.next(), l.next()) {
@@ -131,7 +134,7 @@ pub fn look(roots: &[PathBuf], open: &[PathBuf], skip: &[PathBuf], kinds: &[Stri
                     n += fs::read_dir(game.path().join("screenshots")).into_iter().flatten().flatten().filter(|f| f.path().to_str().and_then(scan::kind) == Some("shot")).count() as u32;
                 }
                 if n > 0 && !skip.contains(&low(&path)) {
-                    out.push(Place { path, name: "Steam 스크린샷".into(), n: [0, 0, n, 0, 0, 0] });
+                    out.push(Place { path, name: "Steam screenshots".into(), n: [0, 0, n, 0, 0, 0] });
                 }
             }
         }
@@ -139,6 +142,74 @@ pub fn look(roots: &[PathBuf], open: &[PathBuf], skip: &[PathBuf], kinds: &[Stri
     out.sort_by_key(|p| std::cmp::Reverse(p.n.iter().sum::<u32>()));
     out.truncate(80);
     Some(out)
+}
+
+/// Smallest size worth sorting, in KINDS order
+const LEAST: [u64; 6] = [100_000, 300_000, 5_000, 1, 1_000, 1_000];
+
+/// Finds up to `per` recently saved files of each kind for the first-run slabs. The second value in `roots` is the kind to prefer from that folder.
+/// Starts with shallow folders and returns whatever it has when time runs out. Skips cloud-only files, since reading them would download them.
+pub fn recent(roots: &[(PathBuf, &str)], per: usize, time: Duration) -> Vec<Found> {
+    let own: HashSet<String> = roots.iter().map(|r| low(&r.0)).collect();
+    let mut all: Vec<(bool, Found)> = roots.par_iter().map(|(root, first)| {
+        let end = Instant::now() + time;
+        let mut out: Vec<(bool, Found)> = Vec::new();
+        let mut todo = VecDeque::from([root.clone()]);
+        while let Some(dir) = todo.pop_front().filter(|_| Instant::now() < end) {
+            let Ok(list) = fs::read_dir(&dir) else { continue };
+            let list: Vec<_> = list.flatten().filter_map(|e| Some((e.file_name().to_str()?.to_lowercase(), e))).collect();
+            if dir != *root && list.iter().any(|(n, _)| n == ".git" || n == "node_modules" || n.ends_with(".dll")) {
+                continue;
+            }
+            for (name, e) in list {
+                if name.starts_with(['.', '~', '$']) {
+                    continue;
+                }
+                let Ok(m) = e.metadata() else { continue };
+                if m.is_symlink() || os::hidden(&m) {
+                    continue;
+                }
+                let path = e.path();
+                if m.is_dir() {
+                    if !scan::closed(&name) && name != "thumbnails" && !own.contains(&low(&path)) {
+                        todo.push_back(path);
+                    }
+                    continue;
+                }
+                let Some(path) = path.to_str() else { continue };
+                let Some(kind) = scan::kind(path) else { continue };
+                if m.len() < LEAST[KINDS.iter().position(|k| *k == kind).unwrap()] || os::online_only(&m) {
+                    continue;
+                }
+                let at = |t: std::io::Result<std::time::SystemTime>| t.map(scan::millis).unwrap_or(0);
+                out.push((*first == kind, Found { path: path.into(), size: m.len() as i64, mtime: at(m.modified()), born: at(m.created()), kind, cloud: false, note: None }));
+            }
+            if out.len() > 4000 {
+                newest(&mut out, per * 2);
+            }
+        }
+        newest(&mut out, per * 2);
+        // Keep renamed screenshots from showing up as photos
+        for (_, f) in out.iter_mut().filter(|(_, f)| f.kind == "photo" && scan::ext(&f.path) == "png") {
+            if scan::screen(&f.path) {
+                f.kind = "shot";
+            }
+        }
+        out
+    }).flatten().collect();
+    newest(&mut all, per);
+    all.into_iter().map(|f| f.1).collect()
+}
+
+/// Keeps `per` of each kind: preferred folders first, then the most recent
+fn newest(l: &mut Vec<(bool, Found)>, per: usize) {
+    l.sort_by_key(|(first, f)| std::cmp::Reverse((*first, f.mtime.max(f.born))));
+    let mut n = [0; 6];
+    l.retain(|(_, f)| {
+        let k = KINDS.iter().position(|k| *k == f.kind).unwrap();
+        n[k] += 1;
+        n[k] <= per
+    });
 }
 
 #[cfg(test)]
@@ -154,20 +225,20 @@ mod tests {
             fs::create_dir_all(p.parent().unwrap()).unwrap();
             fs::write(p, vec![1u8; n]).unwrap();
         };
-        put("Pictures/a.jpg", 200_000); // 이미 목록에 있는 곳
-        put("작업/현장/2025/스크린샷 1.png", 9_000);
-        put("작업/현장/2025/클립.mp4", 400_000);
-        put("작업/현장/메모.txt", 40); // 고르지 않은 종류
+        put("Pictures/a.jpg", 200_000); // Already in the list
+        put("work/site/2025/스크린샷 1.png", 9_000);
+        put("work/site/2025/clip.mp4", 400_000);
+        put("work/site/note.txt", 40); // A kind that wasn't chosen
         for i in 0..4 {
-            put(&format!("보관/{i}/IMG_{i}.jpg"), 200_000);
+            put(&format!("archive/{i}/IMG_{i}.jpg"), 200_000);
         }
-        put("도구/app.dll", 10);
-        put("도구/img/Screenshot 1.png", 9_000);
-        put("코드/.git/x", 1);
-        put("코드/Screenshot 2.png", 9_000);
+        put("tools/app.dll", 10);
+        put("tools/img/Screenshot 1.png", 9_000);
+        put("code/.git/x", 1);
+        put("code/Screenshot 2.png", 9_000);
         put("AppData/Local/Screenshot 3.png", 9_000);
-        put("아이콘/a.png", 900);
-        put("혼자.mp4", 400_000);
+        put("icons/a.png", 900);
+        put("single.mp4", 400_000);
         put("Steam/steam.exe", 1);
         put("Steam/a.dll", 1);
         put("Steam/userdata/7/760/remote/620/screenshots/20250719081205_1.jpg", 9_000);
@@ -175,9 +246,42 @@ mod tests {
         let find = |k: &[&str], go: &mut dyn FnMut(usize) -> bool| look(&[dir.clone(), dir.clone()], &[dir.clone()], &[dir.join("Pictures")], &k.iter().map(|s| s.to_string()).collect::<Vec<_>>(), None, go);
         let l = find(&["photo", "video", "shot"], &mut |_| true).unwrap();
         let l: Vec<_> = l.iter().map(|p| (p.path.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/"), p.n)).collect();
-        assert_eq!(l, [("보관".into(), [4, 0, 0, 0, 0, 0]), ("작업/현장/2025".into(), [0, 1, 1, 0, 0, 0]), ("Steam/userdata/7/760/remote".into(), [0, 0, 1, 0, 0, 0])]);
+        assert_eq!(l, [("archive".into(), [4, 0, 0, 0, 0, 0]), ("work/site/2025".into(), [0, 1, 1, 0, 0, 0]), ("Steam/userdata/7/760/remote".into(), [0, 0, 1, 0, 0, 0])]);
         assert_eq!(find(&["shot"], &mut |_| true).unwrap().len(), 2);
         assert!(find(&["shot"], &mut |n| n < 2).is_none());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn latest() {
+        let dir = std::env::temp_dir().join(format!("keepskip-recent-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let put = |p: &str, n: usize, day: u64| {
+            let p = dir.join(p);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, vec![1u8; n]).unwrap();
+            // Everything was created just now, so set modified times in the future to tell them apart
+            fs::File::options().write(true).open(&p).unwrap().set_modified(std::time::SystemTime::now() + Duration::from_secs(day * 86_400)).unwrap();
+        };
+        for i in 1..6 {
+            put(&format!("Pictures/Summer/IMG_{i}.jpg"), 200_000, i);
+        }
+        put("Pictures/icon.png", 900, 9); // Too small
+        put("Downloads/saved photo.jpg", 200_000, 20); // Files in Pictures come first
+        put("Downloads/quote.pdf", 9_000, 1);
+        put("Downloads/tools/a.dll", 10, 1);
+        put("Downloads/tools/manual.txt", 40, 8);
+        put("Documents/groceries.txt", 40, 2);
+        put("Documents/code/.git/x", 1, 1);
+        put("Documents/code/README.md", 40, 9);
+        let find = |time| {
+            let l = recent(&[(dir.join("Pictures"), "photo"), (dir.join("Downloads"), ""), (dir.join("Documents"), "doc"), (dir.join("missing"), "")], 3, time);
+            let mut l: Vec<_> = l.iter().map(|f| format!("{} {}", f.kind, Path::new(&f.path).file_name().unwrap().to_string_lossy())).collect();
+            l.sort();
+            l
+        };
+        assert_eq!(find(Duration::from_secs(5)), ["doc quote.pdf", "memo groceries.txt", "photo IMG_3.jpg", "photo IMG_4.jpg", "photo IMG_5.jpg"]);
+        assert!(find(Duration::ZERO).is_empty());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

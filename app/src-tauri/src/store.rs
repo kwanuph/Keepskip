@@ -1,4 +1,4 @@
-//! 정리 기록. 원본에는 아무것도 적지 않고, 이 파일 하나에만 적는다.
+//! The index. Nothing is ever written to the originals, only to this one file.
 
 use crate::scan::{self, Found, Meta, Walk};
 use crate::{Keep, notes, os};
@@ -34,20 +34,22 @@ alter table file add column part text;
 alter table file add column rule integer not null default 1;
 create table vault (path text primary key, source integer not null);
 ";
-// edit: 메모를 고친 때, title: 파일 이름 대신 보일 제목, part: 한곳에 든 여러 메모 가운데 하나를 가리키는 이름, rule: 이 파일을 읽은 규칙, vault: 저장 위치 안에 있는 Obsidian 보관함
-// twin: 내용이 똑같은 파일의 대표, mate: 함께 다니는 파일(라이브 포토의 동영상, RAW)의 대표, lead: 연사의 대표
+// edit: when a note was edited, title: shown instead of the file name, part: which of several notes in one place, rule: the rules it was read with, vault: an Obsidian vault inside the source
+// twin: the lead of identical files, mate: the lead of files that travel together (Live Photo video, RAW), lead: the lead of a burst
 
-/// 파일에서 읽는 내용이 달라지면 올린다. 전에 읽은 파일도 다음에 볼 때 다시 읽는다
+/// Raise this when we start reading something new from files. Files already indexed are read again next time.
 const RULE: i64 = 2;
+/// Layout of the index file
+const VERSION: i64 = 2;
 
 pub fn open(path: &Path) -> Sql<Connection> {
     let mut db = Connection::open(path)?;
     db.pragma_update(None, "journal_mode", "WAL")?;
     let tx = db.transaction()?;
     tx.execute_batch(TABLES)?;
-    if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 2 {
+    if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < VERSION {
         tx.execute_batch(MORE)?;
-        tx.pragma_update(None, "user_version", 2)?;
+        tx.pragma_update(None, "user_version", VERSION)?;
     }
     tx.commit()?;
     Ok(db)
@@ -61,20 +63,83 @@ pub fn set(db: &Connection, key: &str, value: &str) -> Sql<usize> {
     db.execute("insert into setting values (?, ?) on conflict (key) do update set value = excluded.value", [key, value])
 }
 
-/* ---------- 읽기 ---------- */
+pub fn settings(db: &Connection) -> Sql<std::collections::BTreeMap<String, String>> {
+    db.prepare("select key, value from setting")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+}
+
+/* ---------- Backup ---------- */
+
+const KEPT: [&str; 7] = ["source", "file", "folder", "member", "job", "setting", "vault"];
+
+/// Copies the index into one file. It's named only once complete, so stopping halfway leaves the previous backup intact.
+pub fn backup(keep: &Keep, to: &Path) -> Result<(), String> {
+    let _busy = keep.reading.try_lock().map_err(|_| "busy")?;
+    let tmp = to.with_extension("keepskip-part");
+    let _ = fs::remove_file(&tmp);
+    let made = keep.db.lock().unwrap().execute("vacuum into ?", [tmp.to_str().ok_or("off")?]).map_err(|e| e.to_string()).and_then(|_| fs::rename(&tmp, to).map_err(|e| e.to_string()));
+    if made.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    made
+}
+
+/// Restores a backup. Works from a copy and keeps settings that only suit this computer, like the window size.
+pub fn restore(keep: &Keep, from: &Path) -> Result<(), String> {
+    let _busy = keep.reading.try_lock().map_err(|_| "busy")?;
+    let text = |e: rusqlite::Error| e.to_string();
+    let mut db = keep.db.lock().unwrap();
+    let tmp = PathBuf::from(db.path().ok_or("off")?).with_extension("restore");
+    fs::copy(from, &tmp).map_err(|e| e.to_string())?;
+    let done = (|| {
+        {
+            let old = Connection::open_with_flags(&tmp, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(text)?;
+            let n: i64 = old.query_row("select count(*) from sqlite_master where type = 'table' and name in ('source', 'file', 'folder', 'member', 'job', 'setting')", [], |r| r.get(0)).map_err(text)?;
+            let ver: i64 = old.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(text)?;
+            let fine: String = old.query_row("pragma quick_check(1)", [], |r| r.get(0)).map_err(text)?;
+            if n < 6 || ver > VERSION || fine != "ok" {
+                return Err("bad".to_string());
+            }
+        }
+        open(&tmp).map_err(text)?.pragma_update(None, "journal_mode", "DELETE").map_err(text)?;
+        db.execute("attach ? as old", [tmp.to_str().ok_or("off")?]).map_err(text)?;
+        let swap = (|| {
+            let tx = db.transaction()?;
+            for t in KEPT {
+                let cols = tx.prepare(&format!("select name from pragma_table_info('{t}')"))?.query_map([], |r| r.get::<_, String>(0))?.collect::<Sql<Vec<_>>>()?.join(", ");
+                let (gone, come) = if t == "setting" { ("where key not in ('window', 'web')", "where key not in ('window', 'web')") } else { ("", "") };
+                tx.execute(&format!("delete from main.{t} {gone}"), [])?;
+                tx.execute(&format!("insert into main.{t} ({cols}) select {cols} from old.{t} {come}"), [])?;
+            }
+            tx.commit()
+        })();
+        let _ = db.execute("detach old", []);
+        swap.map_err(text)
+    })();
+    for end in ["restore", "restore-wal", "restore-shm"] {
+        let _ = fs::remove_file(tmp.with_extension(end));
+    }
+    if done.is_ok() {
+        // File ids now point to different files, so the thumbnails have to be rebuilt
+        crate::pics::sweep(&keep.cache);
+        keep.nobin.lock().unwrap().clear();
+    }
+    done
+}
+
+/* ---------- Reading ---------- */
 
 #[derive(Serialize)]
 pub struct Source {
     pub id: i64,
     pub name: String,
     pub path: String,
-    /// 정리한 파일을 실제로 옮겨 담는 폴더인지
+    /// Whether this is the folder sorted files are moved into
     pub root: bool,
     pub online: bool,
-    /// 이 드라이브에 휴지통이 있는지
+    /// Whether this drive has a Recycle Bin
     pub bin: bool,
     pub cloud: Option<&'static str>,
-    /// 메모 앱이 쓰는 폴더면 그 앱의 이름. 지워도 원래 앱에는 남긴다
+    /// The app's name if the folder belongs to a notes app. Deleting leaves the original in that app.
     pub app: Option<&'static str>,
 }
 
@@ -99,7 +164,7 @@ struct Spot {
     n: String,
     d: String,
     c: bool,
-    /// 이 메모가 있던 앱. 지워도 그 앱에는 남긴다
+    /// The app this note came from. Deleting leaves it there.
     #[serde(skip_serializing_if = "Option::is_none")]
     a: Option<&'static str>,
 }
@@ -119,13 +184,13 @@ struct Item {
     sec: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     b: Option<String>,
-    /// 글이 더 있는지. 나머지는 body()로 읽는다
+    /// Whether there's more text. body() reads the rest.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     l: bool,
-    /// 메모를 고친 때
+    /// When the note was edited
     #[serde(skip_serializing_if = "Option::is_none")]
     e: Option<i64>,
-    /// 화면을 녹화한 동영상인지
+    /// Whether this is a screen recording
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     r: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -147,10 +212,10 @@ fn is0(n: &i64) -> bool {
     *n == 0
 }
 
-/// 화면에 미리 보내는 글자 수
+/// How many characters are sent to the page up front
 const HEAD: usize = 2000;
 
-/// 화면에 보낼 항목 전체
+/// Every item, for the page
 pub fn items(db: &Connection) -> Sql<String> {
     let src: HashMap<i64, String> = db.prepare("select id, path from source")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?;
     let vaults: Vec<PathBuf> = db.prepare("select path from vault")?.query_map([], |r| Ok(PathBuf::from(r.get::<_, String>(0)?)))?.collect::<Sql<_>>()?;
@@ -160,7 +225,7 @@ pub fn items(db: &Connection) -> Sql<String> {
         let whole = part.as_ref().and_then(|k| path.strip_suffix(k.as_str())?.strip_suffix('|')).unwrap_or(&path);
         let p = Path::new(whole);
         let a = if from.is_some() { from } else if part.is_some() { Some("Evernote") } else if scan::ext(whole) == "json" { Some("Google Keep") } else if notes::notion(whole) { Some("Notion") } else { vaults.iter().any(|v| p.starts_with(v)).then_some("Obsidian") };
-        // 여러 메모가 든 파일은 폴더처럼 보여 준다
+        // A file with several notes appears as a folder
         let d = if from.is_some() { Path::new("") } else if part.is_some() { p } else { p.parent().unwrap_or(p) };
         let d = d.strip_prefix(root).unwrap_or(d);
         let n = title.or_else(|| part.is_some().then(String::new)).unwrap_or_else(|| scan::joined(&p.file_name().unwrap_or_default().to_string_lossy()));
@@ -193,12 +258,12 @@ pub fn items(db: &Connection) -> Sql<String> {
     Ok(serde_json::to_string(&list).unwrap_or("[]".into()))
 }
 
-/// 메모 하나의 글 전체
+/// The full text of one note
 pub fn body(db: &Connection, id: i64) -> Sql<Option<String>> {
     db.query_row("select body from file where id = ?", [id], |r| r.get(0)).optional().map(Option::flatten)
 }
 
-/// 화면에 다 보내지 않은 긴 메모에서 찾는 말이 모두 든 것
+/// Long notes the page only has part of that contain every search term
 pub fn grep(db: &Connection, words: &[String]) -> Sql<Vec<i64>> {
     let mut out = Vec::new();
     for r in db.prepare("select id, body from file where length(body) > ?")?.query_map([HEAD as i64], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))? {
@@ -215,7 +280,7 @@ pub fn folders(db: &Connection) -> Sql<Vec<(i64, String)>> {
     db.prepare("select id, name from folder order by id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
 }
 
-/* ---------- 정리한 것 적기 ---------- */
+/* ---------- Saving choices ---------- */
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -241,7 +306,7 @@ pub fn save(db: &mut Connection, c: Change) -> Sql<()> {
         tx.execute("insert into folder values (?, ?) on conflict (id) do update set name = excluded.name", params![id, name])?;
     }
     for mut i in c.items {
-        // 그사이 같은 내용의 파일과 하나로 묶였으면 그쪽에 적고, 사라진 파일은 건너뛴다
+        // If it was merged with an identical file in the meantime, write to that one. Skip files that are gone.
         if let Some(main) = tx.query_row("select twin from file where id = ?", [i.id], |r| r.get::<_, Option<i64>>(0)).optional()?.flatten() {
             i.id = main;
         }
@@ -263,7 +328,7 @@ pub fn save(db: &mut Connection, c: Change) -> Sql<()> {
     tx.commit()
 }
 
-/* ---------- 폴더 훑기 ---------- */
+/* ---------- Reading folders ---------- */
 
 struct Row {
     id: i64,
@@ -281,15 +346,15 @@ pub struct Read {
     pub gone: usize,
 }
 
-/// 앱에서 바로 읽은 메모
+/// A note read straight from an app
 fn entries(keep: &Keep, app: &str) -> Result<Vec<Found>, String> {
     let list = if app == notes::STICKY { notes::sticky(&notes::sticky_at().ok_or("off")?, &keep.cache).ok_or("off")? } else { notes::apple(&os::apple_notes(&keep.stop)?).ok_or("off")? };
     Ok(list.into_iter().map(|n| Found { path: format!("{app}|{}", n.key), size: n.body.len() as i64, mtime: n.edit, born: n.made, kind: "memo", cloud: false, note: Some(n) }).collect())
 }
 
-/// 고른 폴더 하나를 읽어 새 파일, 바뀐 파일, 사라진 파일을 기록에 맞춘다
+/// Reads one source and brings the index up to date with new, changed and missing files
 pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> Result<Read, String> {
-    let _one = keep.reading.lock().unwrap(); // 두 폴더를 한꺼번에 읽지 않는다
+    let _one = keep.reading.lock().unwrap(); // Don't read two folders at once
     let fail = |e: rusqlite::Error| e.to_string();
     let (root, other, known, want) = {
         let db = keep.db.lock().unwrap();
@@ -298,7 +363,7 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
         let other: Vec<PathBuf> = all.iter().filter(|s| s.0 != source).map(|s| PathBuf::from(&s.1)).collect();
         let known: HashMap<String, Row> = db.prepare("select path, id, source, size, mtime, cloud, lost, part, rule from file").map_err(fail)?
             .query_map([], |r| Ok((r.get(0)?, Row { id: r.get(1)?, source: r.get(2)?, size: r.get(3)?, mtime: r.get(4)?, cloud: r.get(5)?, lost: r.get(6)?, part: r.get(7)?, rule: r.get(8)? }))).map_err(fail)?.collect::<Sql<_>>().map_err(fail)?;
-        // 옮겨 담는 폴더에서는 새 파일을 찾지 않는다. 있던 파일이 그대로인지만 본다
+        // Don't look for new files in the folder we move things into, only check that the known ones are intact
         let want: HashSet<String> = if keepdir { HashSet::new() } else { get(&db, "picks").unwrap_or_default().split(' ').map(String::from).collect() };
         (PathBuf::from(root), other, known, want)
     };
@@ -327,7 +392,7 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
     for p in walk.packs {
         let head = format!("{}|", p.path);
         let mine: Vec<_> = known.iter().filter(|(k, _)| k.starts_with(&head)).collect();
-        // 그대로인 파일은 다시 열지 않는다. 온라인 전용이 된 파일은 전에 읽은 것을 그대로 둔다
+        // Unchanged files aren't opened again. Files that have become cloud-only keep what was read before.
         if p.cloud || !mine.is_empty() && mine.iter().all(|(_, r)| r.size == p.size && r.mtime == p.mtime && r.rule == RULE) {
             for (k, r) in mine {
                 seen.insert(k.clone());
@@ -344,9 +409,9 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
             _ => new.push(f),
         }
     }
-    // 기록에는 있는데 보이지 않는 파일. 정말 없는지 하나씩 확인한다
+    // In the index but not seen this time. Check each one before believing it's gone.
     let mut gone: Vec<(&String, &Row)> = known.iter().filter(|(p, r)| r.source == source && !seen.contains(*p) && fs::symlink_metadata(p).is_err()).collect();
-    // 다른 곳으로 옮겼거나 이름을 바꾼 파일은 크기와 고친 때로 다시 찾는다
+    // Match files that were moved or renamed by size and modified time
     let mut moved = Vec::new();
     new.retain(|f| {
         if known.contains_key(&f.path) {
@@ -358,7 +423,7 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
         false
     });
 
-    // 이름이 바뀐 스크린샷을 가려낸 뒤, 고르지 않은 종류는 뺀다
+    // Drop the kinds that weren't chosen, after picking out renamed screenshots
     new.par_iter_mut().filter(|f| f.kind == "photo" && !f.cloud && scan::ext(&f.path) == "png").for_each(|f| if scan::screen(&f.path) { f.kind = "shot" });
     new.retain(|f| !matches!(f.kind, "photo" | "shot") || want.contains(f.kind) || known.contains_key(&f.path));
 
@@ -414,7 +479,7 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
         for (_, r) in &gone {
             let kept: bool = tx.query_row("select exists (select 1 from member where file = ?1) and not exists (select 1 from file where twin = ?1)", [r.id], |r| r.get(0))?;
             if kept {
-                tx.execute("update file set lost = 1 where id = ?", [r.id])?; // 폴더에 담아 둔 것은 원본이 없어졌다고 알린다
+                tx.execute("update file set lost = 1 where id = ?", [r.id])?; // Report the ones in folders whose originals are gone
             } else {
                 remove(&tx, r.id)?;
                 crate::pics::forget(&keep.cache, r.id, r.mtime);
@@ -431,7 +496,7 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
     Ok(out)
 }
 
-/// 파일 하나를 기록에서 뺀다. 같은 내용의 파일이 남아 있으면 그쪽이 정리한 것을 이어받는다
+/// Removes one file from the index. If an identical file remains, it takes over the choices.
 pub fn remove(db: &Connection, id: i64) -> Sql<()> {
     let next: Option<i64> = db.query_row("select min(id) from file where twin = ?", [id], |r| r.get(0))?;
     if let Some(n) = next {
@@ -441,7 +506,7 @@ pub fn remove(db: &Connection, id: i64) -> Sql<()> {
         db.execute("update file set lead = ?1 where lead = ?2", [n, id])?;
         db.execute("update file set mate = ?1 where mate = ?2", [n, id])?;
     } else if let Some(n) = db.query_row("select min(id) from file where lead = ?", [id], |r| r.get::<_, Option<i64>>(0))? {
-        db.execute("update file set lead = nullif(?1, id) where lead = ?2", [n, id])?; // 연사의 대표가 없어지면 다음 장면이 대표가 된다
+        db.execute("update file set lead = nullif(?1, id) where lead = ?2", [n, id])?; // If a burst loses its lead, the next shot takes over
         db.execute("update file set lead = null where id = ?", [n])?;
     }
     db.execute("update file set mate = null where mate = ?", [id])?;
@@ -450,7 +515,7 @@ pub fn remove(db: &Connection, id: i64) -> Sql<()> {
     Ok(())
 }
 
-/// 원본을 두고 Keepskip에서만 뺀다. 같은 내용의 파일이 남아 있으면 그쪽이 정리한 것을 이어받는다
+/// Removes it from Keepskip only and leaves the original. If an identical file remains, it takes over the choices.
 pub fn hide(db: &Connection, id: i64) -> Sql<()> {
     db.execute("create temp table if not exists gone as select * from file limit 0", [])?;
     db.execute("insert into gone select * from file where id = ?", [id])?;
@@ -461,7 +526,7 @@ pub fn hide(db: &Connection, id: i64) -> Sql<()> {
     Ok(())
 }
 
-/// 저장 위치를 빼고, 거기서 찾은 파일을 기록에서 지운다. 원본은 그대로 둔다
+/// Removes a source and the files found in it from the index. The originals stay.
 pub fn disconnect(db: &mut Connection, source: i64) -> Sql<()> {
     let tx = db.transaction()?;
     let ids: Vec<i64> = tx.prepare("select id from file where source = ?")?.query_map([source], |r| r.get(0))?.collect::<Sql<_>>()?;
@@ -473,7 +538,7 @@ pub fn disconnect(db: &mut Connection, source: i64) -> Sql<()> {
     tx.commit()
 }
 
-/// 새로 찾은 파일 가운데 함께 다니는 파일과 연사를 묶는다
+/// Groups newly found files into companions and bursts
 fn pair(db: &Connection, ids: &[i64]) -> Sql<()> {
     struct F { id: i64, path: String, dir: String, stem: String, ext: String, kind: String, t: i64, mtime: i64, size: i64, exact: bool, w: i64, h: i64 }
     let mut l = Vec::new();
@@ -490,10 +555,10 @@ fn pair(db: &Connection, ids: &[i64]) -> Sql<()> {
     for f in &l {
         by.entry((&f.dir, &f.stem)).or_default().push(f);
     }
-    let live = |f: &F| f.ext == "mov" && f.size < 25 << 20; // 라이브 포토의 짧은 동영상
+    let live = |f: &F| f.ext == "mov" && f.size < 25 << 20; // The short video of a Live Photo
     let near = |f: &F, t: i64, mtime: i64| (f.t - t).abs() < 10_000 || (f.mtime - mtime).abs() < 10_000;
     let mut follow = HashSet::new();
-    // 사진을 먼저 읽고 동영상이나 RAW가 나중에 들어왔을 때는 기록에서 사진을 찾는다
+    // If the photo was indexed earlier and the video or RAW arrived later, look the photo up
     let mut old = db.prepare("select id, path, t, mtime from file where path > ?1 and path < ?1 || char(1114111) and kind = 'photo' and mate is null and id <> ?2")?;
     for g in by.values() {
         let main = g.iter().find(|f| f.kind == "photo" && !raw(f)).map(|f| (f.id, f.t, f.mtime));
@@ -509,7 +574,7 @@ fn pair(db: &Connection, ids: &[i64]) -> Sql<()> {
             }
         }
     }
-    // 같은 폴더에서 1초 안에 이어 찍은 같은 크기의 사진이 세 장 넘으면 연사로 본다
+    // More than three photos of the same size, in one folder, each within a second of the last, make a burst
     let mut shots: Vec<&F> = l.iter().filter(|f| f.kind == "photo" && f.exact && f.w > 0 && !follow.contains(&f.id)).collect();
     shots.sort_by(|a, b| (&a.dir, a.t, &a.stem).cmp(&(&b.dir, b.t, &b.stem)));
     let mut i = 0;
@@ -528,7 +593,7 @@ fn pair(db: &Connection, ids: &[i64]) -> Sql<()> {
     Ok(())
 }
 
-/// 크기가 같은 파일끼리 내용을 견주어, 완전히 같은 파일은 하나로 묶는다
+/// Compares files of equal size and merges the ones that are identical
 fn twins(keep: &Keep) -> Sql<()> {
     let todo: Vec<(i64, String)> = {
         let db = keep.db.lock().unwrap();
@@ -541,12 +606,12 @@ fn twins(keep: &Keep) -> Sql<()> {
     for (id, h) in &sums {
         tx.execute("update file set hash = ? where id = ?", params![h, id])?;
         let main: Option<i64> = tx.query_row("select min(id) from file where hash = ? and twin is null and mate is null and lost = 0 and hide = 0 and id <> ?", params![h, id], |r| r.get(0))?;
-        // 이미 정리한 것이 있는 쪽을 대표로 둔다. 새로 찾은 파일에는 정리한 것이 없다
+        // The one with choices already made leads. A newly found file has none.
         let Some(main) = main else { continue };
         let used = |i: i64| tx.query_row("select exists (select 1 from member where file = ?1) or exists (select 1 from file where id = ?1 and (bin > 0 or lead is not null)) or exists (select 1 from file where lead = ?1)", [i], |r| r.get::<_, bool>(0));
         let (a, b) = if used(*id)? && !used(main)? { (*id, main) } else { (main, *id) };
         if used(b)? {
-            continue; // 둘 다 따로 정리했으면 그대로 둔다
+            continue; // If both have been sorted, leave them as they are
         }
         tx.execute("update file set twin = ?1 where id = ?2 or twin = ?2", [a, b])?;
     }

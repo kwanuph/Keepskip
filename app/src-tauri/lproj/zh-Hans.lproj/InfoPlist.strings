@@ -1,0 +1,7 @@
+NSAppleEventsUsageDescription = "用于读取备忘录中的内容，并与照片一起整理。";
+NSDesktopFolderUsageDescription = "用于整理桌面中的照片和文稿。";
+NSDocumentsFolderUsageDescription = "用于整理“文稿”文件夹中的照片和文稿。";
+NSDownloadsFolderUsageDescription = "用于整理“下载”文件夹中的照片和文稿。";
+NSRemovableVolumesUsageDescription = "用于整理外置驱动器中的照片和文稿。";
+NSNetworkVolumesUsageDescription = "用于整理网络驱动器中的照片和文稿。";
+NSFileProviderDomainUsageDescription = "用于整理云文件夹中的照片和文稿。";

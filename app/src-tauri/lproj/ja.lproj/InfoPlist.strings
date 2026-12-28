@@ -1,0 +1,7 @@
+NSAppleEventsUsageDescription = "メモアプリの内容を読み込み、写真と一緒に整理するために使用します。";
+NSDesktopFolderUsageDescription = "デスクトップにある写真と書類を整理するために使用します。";
+NSDocumentsFolderUsageDescription = "書類フォルダにある写真と書類を整理するために使用します。";
+NSDownloadsFolderUsageDescription = "ダウンロードフォルダにある写真と書類を整理するために使用します。";
+NSRemovableVolumesUsageDescription = "外付けドライブにある写真と書類を整理するために使用します。";
+NSNetworkVolumesUsageDescription = "ネットワークドライブにある写真と書類を整理するために使用します。";
+NSFileProviderDomainUsageDescription = "クラウドフォルダにある写真と書類を整理するために使用します。";

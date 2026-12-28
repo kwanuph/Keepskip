@@ -2,6 +2,7 @@
   "name": "keepskip",
   "version": "0.1.0",
   "private": true,
+  "description": "Sort the photos, videos, notes and other files scattered around your computer, one at a time",
   "license": "MPL-2.0",
   "type": "module",
   "scripts": {
