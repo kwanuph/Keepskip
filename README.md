@@ -29,7 +29,7 @@ Get Keepskip for Windows 11 or macOS 12.3 and later from the [latest release](ht
 - **Windows:** if you see "Windows protected your PC", click **More info**, then **Run anyway**.
 - **Mac:** drag Keepskip to Applications and open it once. When macOS blocks it, go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
 
-The Mac version is new and has had less testing than the Windows one.
+The Mac version is new and has had less testing than the Windows one. It hasn't been tested on an Intel Mac yet.
 
 ## Sorting
 
