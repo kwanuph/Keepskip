@@ -24,9 +24,12 @@ Keepskip looks through the folders you pick and lays everything out on one desk.
 
 ## Download
 
-Get the installer for Windows 11 from the [latest release](https://github.com/kwanuph/Keepskip/releases/latest). It isn't code-signed yet, so Windows may show a "Windows protected your PC" message. Click **More info**, then **Run anyway**.
+Get Keepskip for Windows 11 or macOS 12.3 and later from the [latest release](https://github.com/kwanuph/Keepskip/releases/latest). It isn't signed with a paid certificate yet, so both systems stop it the first time you open it.
 
-There's no Mac download yet.
+- **Windows:** if you see "Windows protected your PC", click **More info**, then **Run anyway**.
+- **Mac:** drag Keepskip to Applications and open it once. When macOS blocks it, go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+
+The Mac version is new and has had less testing than the Windows one.
 
 ## Sorting
 
@@ -101,7 +104,7 @@ The app itself speaks English, Korean, Japanese, Chinese (Simplified and Traditi
 
 ## Building from source
 
-You need [Node.js](https://nodejs.org) 22, [Rust](https://rustup.rs) 1.89 or later, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. Building on a Mac needs macOS 12.3 or later, and the Mac version is still unfinished.
+You need [Node.js](https://nodejs.org) 22, [Rust](https://rustup.rs) 1.89 or later, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. Building on a Mac needs macOS 12.3 or later.
 
 ```sh
 git clone https://github.com/kwanuph/Keepskip.git
