@@ -429,14 +429,16 @@ fn window(app: &tauri::App) -> tauri::Result<()> {
             .inner_size(w, h)
             .min_inner_size(900., 560.)
             .maximized(max)
-            .background_color(tauri::window::Color(244, 244, 245, 255))
+            .background_color(tauri::window::Color(241, 242, 244, 255))
             .disable_drag_drop_handler();
         #[cfg(windows)]
         {
             let dir = match own() { Some(d) => d.join("web"), None => app.path().app_local_data_dir()? };
             let (n, dir) = turn(&dir, web);
             next.set(n);
-            win = win.data_directory(dir).decorations(false).shadow(true);
+            // 앞의 것은 wry가 원래 쓰는 값. 숨긴 창의 화면은 우선순위가 가장 낮아져서 컴퓨터가 바쁘면 준비가 밀리므로 막는다
+            let args = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-renderer-backgrounding";
+            win = win.data_directory(dir).decorations(false).shadow(true).visible(false).additional_browser_args(args);
         }
         win.build()
     };
@@ -458,6 +460,15 @@ fn window(app: &tauri::App) -> tauri::Result<()> {
     if let Some(n) = felt {
         icon(app.handle().clone(), n);
     }
+    // 화면이 첫 그림을 그릴 준비를 마치면 창을 띄워 달라고 한다. 소식이 없어도 4초 뒤에는 띄운다
+    #[cfg(windows)]
+    {
+        let late = win.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            appear(&late);
+        });
+    }
     let me = win.clone();
     win.on_window_event(move |e| {
         #[cfg(windows)]
@@ -477,11 +488,23 @@ fn window(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn appear(win: &tauri::WebviewWindow) {
+    if !win.is_visible().unwrap_or(true) {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
 /// 화면에 그린 창 단추가 부른다
 #[cfg(windows)]
 #[tauri::command]
 fn chrome(win: tauri::WebviewWindow, act: &str) -> Res<()> {
     match act {
+        "show" => {
+            appear(&win);
+            Ok(())
+        }
         "drag" => win.start_dragging(),
         "menu" => win.clone().run_on_main_thread(move || frame::menu(&win)),
         "min" => win.minimize(),

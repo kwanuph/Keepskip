@@ -1,6 +1,6 @@
 /* ---------- 움직임 ---------- */
 function change(fn, o = {}) { // fn에서 상태를 바꾸면, 지금 자리에서 새 자리로 옮겨 간다
-  const t0 = performance.now(), L = cast.filter(p => p.cur && !p.tw?.fly), c = cam.eye ? { ...cam } : null, at = p => (p.g && p.k >= 0 && boxed() ? p.g + '/' + p.k : ''), was = L.map(at), B1 = cases().map(g => [g, g.geo && g.la > .02 ? g.geo : null]); fn(); if (still) { cast.forEach(p => { p.tw = null; }); camTw = null; dirty = 3; return; }
+  const t0 = performance.now(), L = cast.filter(p => p.cur && !p.tw?.fly), c = cam.eye ? { ...cam } : null, at = p => (p.g && p.k >= 0 && boxed() ? p.g + '/' + p.k : ''), was = L.map(at), B1 = [...cases(), ...srcs].map(g => [g, g.geo && g.la > .02 ? g.geo : null]); fn(); if (still) { cast.forEach(p => { p.tw = null; }); camTw = null; dirty = 3; return; }
   B1.forEach(([g, f]) => { g.gf = f && { f, t0, d: o.dur || 720, e: o.e || io }; }); L.forEach((p, i) => { if (was[i] && was[i] === at(p)) { p.tw = null; return; } /* 상자에 꽂힌 채로 상자와 함께 움직인다 */ p.tw = { f: p.cur, t0: t0 + (o.delay ? o.delay(p) : 0), d: o.dur || 720, e: o.e || io, top: o.top === p }; }); if (c && !o.keep) camTw = { f: c, t0, d: o.dur || 720, e: o.e || io }; S.enter = { till: t0 + 260, from: o.from, d: o.dur || 720 }; dirty = 3;
 }
 const nudge = p => { if (p?.cur && !p.tw && !still) p.tw = { f: p.cur, t0: now, d: 240, e: outQ }; };
@@ -9,11 +9,11 @@ function blend(f, g, tw) {
   if (fly) { p = V.add(p, V.mul(cam.u, Math.sin(k * Math.PI) * 60 * DD / cam.F)); q = Q.mul(q, Q.axis(0, 0, 1, Math.sin(k * Math.PI) * .13 * Math.sign(f.p[0] - g.p[0] || 1))); }
   return { p, q, w: m('w', es), h: m('h', es), r: m('r', es), a: fly ? 1 : g.a < .01 ? f.a * (1 - (tw.toss ? soft(.7, 1, k) : soft(0, .5, t))) : f.a < .01 ? g.a * soft(.35, 1, t) : m('a'), s: fly ? mix(.3, g.s, ep) : m('s'), sb: m('sb', es), so: V.mix(f.so, g.so, t), fog: m('fog'), sh: m('sh'), ac: m('ac'), o: fly && k < .97 || tw.top && k < .8 || tw.toss ? 1e8 : g.o };
 }
-function fall(p, gap) { if (still) return; const g = goal(p); p.tw = { f: { ...g, p: V.add(g.p, [(p.rnd[0] - .5) * 2, 3 + p.rnd[2] * 3, 0]), a: 0, q: Q.mul(g.q, Q.axis(.3, .2, 1, (p.rnd[3] - .5) * 1.6)) }, t0: performance.now() + p.rnd[1] * gap, d: 900, e: outQ }; } // 위에서 상으로 떨어진다
+function fall(p, gap) { if (still) return; const g = goal(p), px = DD / cam.F; p.tw = { f: !p.demo ? { ...g, p: V.add(g.p, V.add(V.mul(cam.u, H * .8 * px), V.mul(cam.r, (p.rnd[0] - .5) * 140 * px))), q: Q.mul(g.q, Q.axis(0, 0, 1, (p.rnd[3] - .5) * 1.5)) } : { ...g, p: V.add(g.p, [(p.rnd[0] - .5) * 2, 3 + p.rnd[2] * 3, 0]), a: 0, q: Q.mul(g.q, Q.axis(.3, .2, 1, (p.rnd[3] - .5) * 1.6)) }, t0: performance.now() + p.rnd[1] * gap, d: 900, e: outQ }; } // 위에서 떨어진다
 
 /* ---------- 그림 ---------- */
 // 작은 그림은 512칸을 돌려 쓰고, 큰 그림은 300 MB까지만 갖고 있는다. 오래 보지 않은 것부터 지운다
-const SLOTS = 512, slots = Array(SLOTS).fill(null), BIG = 3e8, big = new Map(); let E, tickN = 0, busyLo = 0, busyHi = 0, busyTone = 0, bigSum = 0, want = [], pale = [];
+const SLOTS = 512, slots = Array(SLOTS).fill(null), BIG = 3e8, big = new Map(); let E, tickN = 0, busyLo = 0, busyHi = 0, bigSum = 0, want = [];
 const shapes = new Map(); let shapeT = 0; const tell1 = (p, w, h) => { shapes.set(p.id, [p.id, w, h]); clearTimeout(shapeT); shapeT = setTimeout(() => { const list = [...shapes.values()]; shapes.clear(); call('shape', { list }).catch(() => {}); }, 600); };
 async function fetchIm(url, op) { const r = await fetch(KS + url); if (!r.ok) return null; const b = await r.blob(); return createImageBitmap(b, op).catch(() => null); }
 function measured(p, im) { // 가로세로를 몰랐던 항목은 그림을 보고 맞춘다
@@ -26,8 +26,8 @@ async function small1(p) { // 작은 그림 한 장. 미리보기를 만들 수 
 function free1() { let b = -1, t = tickN - 1; for (let i = 0; i < SLOTS; i++) { if (!slots[i]) return i; if (!slots[i].ld && slots[i].used < t) { t = slots[i].used; b = i; } } return b; }
 function pump() { // 크게 보이는 것부터 받는다
   if (want.length && busyLo < 8) { want.sort((a, b) => b.px - a.px); for (const q of want) { const p = q.ref || q; if (busyLo >= 8) break; if (p.ld || p.lay >= 0) continue; const i = free1(); if (i < 0) break; if (slots[i]) slots[i].lay = -1; slots[i] = p; p.ld = true; busyLo++; small1(p).then(im => { if (slots[i] !== p) return; p.tone = E.load(i, im); p.lay = i; im.close?.(); }).catch(e => { if (slots[i] === p) slots[i] = null; p.lost1 = (p.lost1 || 0) + 1; console.error('그림을 열지 못했습니다', p.id, e); }).finally(() => { p.ld = false; busyLo--; dirty = 3; }); } }
-  else if (!busyLo && busyTone < 4) for (const q of pale) { const p = q.ref || q; if (busyTone >= 4) break; if (p.tone || p.ld) continue; p.ld = true; busyTone++; small1(p).then(im => { p.tone = E.tone(im); im.close?.(); }).catch(() => { p.tone = PALE; }).finally(() => { p.ld = false; busyTone--; dirty = Math.max(dirty, 1); }); }
 }
+const heapIn = () => { want = S.heap.filter(p => !(p.lost1 > 2)).map(p => ({ ref: p, px: 1 })); pump(); return !S.heap.some(p => p.lay < 0 && !(p.lost1 > 2)); }; // 로딩이 도는 동안 더미에 나올 그림을 받아 둔다
 const PALE = [.86, .87, .89];
 const less1 = key => { for (const s of [640, 1.8, 3.2, 1600, 2560]) { const o = big.get(key + s); if (o?.t) { o.used = tickN; return o.t; } } return null; }; // 작은 그림이 아직 없을 때 이미 올린 큰 그림으로 대신한다
 function sharp(q, px, vr = q.vr) { // 크게 볼 그림. 아직 없으면 그보다 작은 것을 돌려준다
@@ -83,7 +83,7 @@ function frame(t) {
   const c = look(camera()); if (camTw) { const k = clamp((t - camTw.t0) / camTw.d, 0, 1), e = camTw.e(k), f = camTw.f; if (k >= 1) { camTw = null; cam = c; } else cam = look({ t: V.mix(f.t, c.t, e), yaw: mix(f.yaw, c.yaw, e), pitch: mix(f.pitch, c.pitch, e), d: Math.exp(mix(Math.log(f.d), Math.log(c.d), e)), fov: c.fov, oy: mix(f.oy, c.oy, e) }); dirty = 3; } else cam = c;
   place(); if (S.view === 'sort') shelf(dt); stands(t); troupe(); const pl = !!S.pull, aim = !S.pull || S.view !== 'sort' ? '' : typeof S.drop === 'string' ? S.drop : !S.drop && Math.abs(S.pull.dx) > 170 ? 'later' : ''; if (pl !== !!S.pl) { S.pl = pl; stage.classList.toggle('pulling', pl); } if (aim !== S.aim) stage.dataset.aim = S.aim = aim;
   const s2 = [(S.near || 0) * 60, S.dox, S.yx * 90, ...cases().flatMap(g => (g.geo ? [g.geo.x, g.geo.w, g.geo.h, g.ea * 30] : []))].map(v => (v * 4) | 0).join(); if (s2 !== sig) { sig = s2; dirty = Math.max(dirty, 3); }
-  drawn = []; want = []; pale = []; const en = S.enter && t < S.enter.till ? S.enter : null; for (const p of cast) {
+  drawn = []; want = []; const en = S.enter && t < S.enter.till ? S.enter : null; for (const p of cast) {
     let g = goal(p); if (!p.cur && !p.tw && en && !still && g.a > .01) p.tw = { f: en.from ? { ...docked({ g: en.from.id, k: Math.floor(p.rnd[4] * 3) }), a: 1 } : { ...g, a: 0 }, t0: t, d: en.from ? en.d : 320, e: en.from ? io : outQ };
     if (p.tw) { p.tw.k = (t - p.tw.t0) / p.tw.d; if (p.tw.k >= 1) { const e = p.tw.end; p.tw = null; e?.(); } else { g = blend(p.tw.f, g, p.tw); dirty = 3; } } p.cur = g; if (g.a < .004) continue; const s = project(g.p); if (!s) continue; const R = Math.max(g.w, g.h) * s.k * .75 + 60; if (s.x < -R || s.x > W + R || s.y < -R || s.y > H + R) continue; p.px = Math.max(g.w, g.h) * s.k * dpr; drawn.push(p); }
   drawn.sort((a, b) => a.cur.o - b.cur.o); E.begin(); under(); let live = false, front1 = -1; const kk = DD / cam.F;
@@ -92,7 +92,6 @@ function frame(t) {
     const on = q.bx && !q.tw?.fly ? (S.burst ? S.sh.has(p) : S.view === 'sort' ? (S.mode === 'set' ? !S.off.has(p) : S.sel.has(p)) : null) : null; if (on && (S.burst || S.mode === 'kind')) E.solid(g.p, ux, uy, g.w + 7 * kk, g.h + 7 * kk, g.r + 3.5 * kk, g.a, [.184, .42, 1]);
     const more = p.np > 1 && g.o < 1000 && !q.tw?.fly && (S.view === 'sort' || S.view === 'one') && !q.tw?.toss ? Math.min(2, p.np - 1) : 0; for (let i = more; i; i--) E.solid(V.add(g.p, V.add(V.mul(ux, 4.5 * i * kk), V.mul(uy, -4.5 * i * kk))), ux, uy, g.w, g.h, g.r, g.a, [.98 - .05 * i, .982 - .05 * i, .987 - .05 * i]);
     const slab = more ? 0 : soft(.75, 1, g.ac || 0) * soft(120, 260, g.w / kk); if (slab > .02) { E.solid(V.add(g.p, V.mul(uy, -8 * kk)), ux, uy, g.w, g.h, g.r, .55 * slab * g.a, [.6, .67, .78]); E.solid(V.add(g.p, V.mul(uy, -7 * kk)), ux, uy, g.w, g.h, g.r, .82 * slab * g.a, [1, 1, 1]); } // 아크릴 판의 두께
-    const m = q.s && !q.g && S.view === 'src' && !q.tw ? q.s : null, deep = m && q.k < m.show.length - 7; if (deep) { if (!p.tone) pale.push(p); E.solid(g.p, ux, uy, g.w, g.h, g.r, g.a, (p.tone || PALE).map(v => v * g.sh)); continue; } // 더미 속은 가장자리만 보이니 평균 색으로 그린다
     if (p.lay >= 0) p.used = tickN; else if (!p.ld && !(p.lost1 > 2)) want.push(q); const ar = g.w / g.h, ia = p.asp, uv = ar > ia ? [0, drawn1(p) ? 0 : (1 - ia / ar) / 2, 1, ia / ar] : [(1 - ar / ia) / 2, 0, ar / ia, 1]; let h = q.px > 300 && !p.demo ? sharp(q, q.px / Math.max(.2, ar > ia ? 1 : uv[2])) : p.lay < 0 && !p.demo ? less1(`${p.id}/${q.vr?.k || ''}/`) : null;
     if (p.film && !p.film.paused && p.film.readyState > 1 && q === front()) { p.ft = E.film(p.ft, p.film); h = p.ft; live = true; } else if (p.ft && p.held && q === front()) h = p.ft;
     if (h || p.lay >= 0) E.piece(g.p, ux, uy, g.w, g.h, g.r, g.a, Math.max(0, p.lay), uv, g.fog, doc(p) && p.kind !== 'voice' || p.bad ? .13 : lay() ? .05 : 0, g.sh ?? 1, h, (g.ac || 0) * .85); else E.solid(g.p, ux, uy, g.w, g.h, g.r, g.a * (p.demo ? 0 : 1), p.tone || PALE);
@@ -100,28 +99,29 @@ function frame(t) {
     if (on != null && g.a > .5) { const m = 3 * kk, c = V.add(g.p, V.add(V.mul(ux, g.w / 2 - m), V.mul(uy, g.h / 2 - m))), z = 25 * kk; E.solid(c, ux, uy, z, z, z / 2, g.a, on ? [1, 1, 1] : [.62, .64, .68]); if (on) E.piece(c, ux, uy, z - 3.4 * kk, z - 3.4 * kk, z / 2, g.a, 0, [0, 0, 1, 1], 0, 0, 1, tick()); else E.solid(c, ux, uy, z - 3.4 * kk, z - 3.4 * kk, z / 2, g.a, [1, 1, 1]); }
   }
   if (front1 < 0) { front1 = E.mark(); tray(); } const wall = S.view === 'sort' && S.mode === 'kind' && !S.burst, d1 = H - dock(), edge = [...(wall ? [110, 142] : spread() && S.view !== 'one' ? [66, 102] : [-90, -60]), ...(wall ? [d1 - 30, d1] : [H + 60, H + 90])]; S.edge = S.edge && !still ? S.edge.map((v, i) => (Math.abs(edge[i] - v) < .5 ? edge[i] : (dirty = Math.max(dirty, 2), mix(v, edge[i], .2)))) : edge;
-  E.end(cam, W, H, [.955, .965, .98], S.edge, front1, dpr); S.live = live; names(); controls(); if (want.length || pale.length) { pump(); if (!busyLo && !busyTone && want.length) dirty = Math.max(dirty, 1); }
+  E.end(cam, W, H, [.945, .949, .957], S.edge, front1, dpr); LOAD.step(t); SL.draw([...slabs(t), ...LOAD.list], W, H, dpr, S.yx * .22); if (LOAD.on) dirty = 3; S.live = live; names(); controls(); if (want.length) { pump(); if (!busyLo && want.length) dirty = Math.max(dirty, 1); }
 }
 function label(m) {
   if (S.view === 'first' || m.pk) { const q = m.pk && seen(m) && project([m.x, 0, m.z + 1.12]); return q ? { x: q.x, y: q.y + 10, cls: 'pk' + (S.pk.has(m.id) ? ' on' : ''), a: 1 } : null; }
-  if (S.view !== 'src' || !m.n) return null; const q = project([m.x, 0, m.z + 1.02]); return q && { x: q.x, y: q.y + 6, cls: '', a: 1 };
+  return null;
 }
 const dayEl = []; function days() { // 폴더 안의 날짜. 보이는 줄의 것만 만든다
   const on = spread() && S.view !== 'one' && !camTw, L = on ? drawn.filter(p => p.mk && p.li != null && !p.tw).sort((a, b) => a.li - b.li) : [], far1 = L[0]?.mk.includes('년'), top = 108; let bx = 0, by = -1e4;
   L.forEach((p, i) => { const e = dayEl[i] ??= tags.appendChild(Object.assign(document.createElement('span'), { className: 'day' })), q = project([p.fx - p.fw / 2 - S.fw / 2, .03, p.fy - p.fh / 2 + FZ()]), t = p.ms && far1 && Math.abs(q.y - by) < 4 && q.x < bx + 10 ? p.ms : p.mk; /* 앞의 날짜와 붙으면 달만 적는다 */ if (e.textContent !== t) { e.textContent = t; e.wd = e.offsetWidth; } bx = Math.max(12, q.x) + e.wd; by = q.y; e.style.transform = `translate(${clamp(q.x, 12, W - e.wd - 12).toFixed(1)}px,${(q.y - 27).toFixed(1)}px)`; e.style.opacity = q.y > H + 40 ? 0 : soft(top, top + 16, q.y - 16).toFixed(2); });
   for (let i = L.length; i < dayEl.length; i++) dayEl[i].style.opacity = 0;
 }
-function fronts() { // 상자의 앞판. 뒤에 있는 사진과 뒤판은 그림으로 그린다
-  const best = S.view === 'sort' ? lead1() : null; for (const g of cases()) {
-    const e = g.el, b = g.geo, vis = !!b && g.la > .02; if (vis !== g.vis) { g.vis = vis; e.style.visibility = vis ? 'visible' : 'hidden'; } if (!vis) continue; const big = g === best && S.tell, c = `tag bx${big ? ' best' : ''}${b.w < 138 ? ' sm' : ''}${S.hov === g || S.drop === g ? ' on' : ''}`, n = g.n - (S.flying?.get(g) || 0);
-    const h = big ? `<span class="tx"><b>${esc(S.tell[0])}</b><i>${esc(S.tell[1])}</i></span><span class="go">${esc(S.tell[2])}<svg class="ic" aria-hidden="true"><use href="#en"/></svg></span>` : `<b>${esc(g.name)}</b><i>${num1(n)}개</i>`; if (e.className !== c) e.className = c; if (g.th !== h) e.innerHTML = g.th = h; if (g.hue !== g.i) { g.hue = g.i; e.style.setProperty('--c', HUES[g.i % HUES.length]); }
-    const w = b.w.toFixed(1) + 'px', f = b.f.toFixed(1) + 'px'; if (e.style.width !== w) e.style.width = w; if (e.style.height !== f) e.style.height = f; e.style.transform = `translate(${(b.x - b.w / 2).toFixed(1)}px,${(b.y - b.f + (g.up1 || 0)).toFixed(1)}px)`; e.style.opacity = g.la.toFixed(2);
+function fronts() { // 상자의 앞판이나 첫 화면의 판 아래에 적는 이름. 사진과 뒤판은 그림으로 그린다
+  const best = S.view === 'sort' ? lead1() : null; for (const g of [...cases(), ...srcs]) {
+    const e = g.el, b = g.geo, home = !!b && b.m > .5, al = !b ? 0 : g.la * (home ? soft(.6, 1, b.m) * (g.in ? soft(.3, .62, (now - g.in[1].t0) / g.in[1].d) : 1) : 1 - soft(0, .4, b.m)), vis = al > .02; if (vis !== g.vis) { g.vis = vis; e.style.visibility = vis ? 'visible' : 'hidden'; } if (!vis) continue; const say = (c, h, w1, h1, x, y) => { if (e.className !== c) e.className = c; if (g.th !== h) e.innerHTML = g.th = h; const w = w1.toFixed(1) + 'px', f = h1.toFixed(1) + 'px'; if (e.style.width !== w) e.style.width = w; if (e.style.height !== f) e.style.height = f; e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; e.style.opacity = al.toFixed(2); };
+    if (home) { say(`tag nm${b.lw < 138 ? ' sm' : ''}`, `<b>${esc(g.name)}</b><i>${num1(g.n)}${g.src && !byS.get(g.id)?.online ? ', 연결 안 됨' : ''}</i>`, b.lw, b.f, b.sx - b.lw / 2, b.ly); continue; } const big = g === best && S.tell, c = `tag bx${big ? ' best' : ''}${b.w < 138 ? ' sm' : ''}${S.hov === g || S.drop === g ? ' on' : ''}`, n = g.n - (S.flying?.get(g) || 0);
+    const h = big ? `<span class="tx"><b>${esc(S.tell[0])}</b><i>${esc(S.tell[1])}</i></span><span class="go">${esc(S.tell[2])}<svg class="ic" aria-hidden="true"><use href="#en"/></svg></span>` : `<b>${esc(g.name)}</b><i>${num1(n)}개</i>`; if (g.hue !== g.i) { g.hue = g.i; e.style.setProperty('--c', HUES[g.i % HUES.length]); }
+    say(c, h, b.w, b.f, b.x - b.w / 2, b.y - b.f + (g.up1 || 0));
   }
 }
 function names() {
-  fronts(); for (const m of [...srcs, ...flags]) {
-    const e = m.el, l = now < S.hush ? null : label(m), t = l ? l.a : 0; m.la += (t - m.la) * .24; if (Math.abs(t - m.la) > .01) dirty = Math.max(dirty, 2); else m.la = t; const vis = m.la > .02; if (vis !== m.vis) { m.vis = vis; e.style.visibility = vis ? 'visible' : 'hidden'; } if (!vis) { m.tb = null; continue; }
-    if (l) { const c = 'tag ' + l.cls; if (e.className !== c) { e.className = c; m.tw2 = 0; if (m.pk) e.setAttribute('aria-pressed', S.pk.has(m.id)); } const n = m.n - (S.flying?.get(m) || 0), h = m.pk ? `<svg class="ck"><use href="#ck"/></svg>${m.name}` : `<b>${esc(m.name)}</b><i>${num1(n)}${m.src && !byS.get(m.id)?.online ? ', 연결 안 됨' : ''}</i>`; if (m.th !== h) { e.innerHTML = m.th = h; m.tw2 = 0; } m.tw2 ||= e.offsetWidth; m.tb = [l.x - m.tw2 / 2, l.y, m.tw2, m.pk ? 48 : 22]; e.style.transform = `translate(${m.tb[0].toFixed(1)}px,${l.y.toFixed(1)}px)`; } e.style.opacity = m.la.toFixed(2);
+  fronts(); for (const m of flags) {
+    const e = m.el, l = label(m), t = l ? l.a : 0; m.la += (t - m.la) * .24; if (Math.abs(t - m.la) > .01) dirty = Math.max(dirty, 2); else m.la = t; const vis = m.la > .02; if (vis !== m.vis) { m.vis = vis; e.style.visibility = vis ? 'visible' : 'hidden'; } if (!vis) { m.tb = null; continue; }
+    if (l) { const c = 'tag ' + l.cls; if (e.className !== c) { e.className = c; m.tw2 = 0; if (m.pk) e.setAttribute('aria-pressed', S.pk.has(m.id)); } const h = `<svg class="ck"><use href="#ck"/></svg>${m.name}`; if (m.th !== h) { e.innerHTML = m.th = h; m.tw2 = 0; } m.tw2 ||= e.offsetWidth; m.tb = [l.x - m.tw2 / 2, l.y, m.tw2, m.pk ? 48 : 22]; e.style.transform = `translate(${m.tb[0].toFixed(1)}px,${l.y.toFixed(1)}px)`; } e.style.opacity = m.la.toFixed(2);
   }
   days();
 }

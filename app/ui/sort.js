@@ -11,8 +11,8 @@ function draw() {
   else if (v === 'all' || v === 'src') {
     const mv = movable().length, wd = wider(), bin = S.nb && (n || mv || wd), mvs = mv && (n || wd), seg = (d, t, c) => `<button data-do="${d}">${t}<i>${num1(c)}</i></button>`;
     h = `<h1 class="brand"><button data-do="icon" title="앱 아이콘 선택"><i class="mk ${icon}"></i>${WORD}</button></h1><div class="acts">${(v === 'src' || !n) && !(mv && !n && !wd) ? btn('real', '실제 폴더로 옮기기') + btn('fmore', '저장 위치 추가') : ''}${round('find', '검색', 's')}</div>`
-      + tub((n ? `<p class="cnt"><b>${count}</b><span>정리할 파일</span></p>` : '<p class="cnt none1"><span>정리할 파일이 없습니다</span></p>') + (n || bin || mvs ? `<div class="pick" role="group" aria-label="보기">${n ? `<button data-do="heap" aria-pressed="${v === 'all'}">전체</button><button data-do="src" aria-pressed="${v === 'src'}">저장 위치</button>` : ''}${bin ? seg('bin', '지울 파일', S.nb) : ''}${mvs ? seg('moves', '옮길 파일', mv) : ''}</div>` : '')
-      + (n ? btn('sort', '정리 시작', 1, 0, 'ar') : wd ? btn('fwide', `${wd[1]} ${num1(wd[2])}개 ${wd[0] === 'all' ? '' : '더 '}정리`, 1) : mv ? btn('moves', `옮길 파일 ${num1(mv)}개 확인`, 1) : S.nb ? btn('bin', `지울 파일 ${num1(S.nb)}개 확인`, 1) : ''));
+      + `<div class="foot">` + ((n ? `<p class="cnt"><b>${count}</b><span>정리할 파일</span></p>` : '<p class="cnt none1"><span>정리할 파일이 없습니다</span></p>') + (`<div class="tabs" role="group" aria-label="보기">${n ? `<button data-do="heap" aria-pressed="${v === 'all'}">${groups.length ? '폴더' : '전체'}</button><button data-do="src" aria-pressed="${v === 'src'}">저장 위치</button>` : ''}${bin ? seg('bin', '지울 파일', S.nb) : ''}${mvs ? seg('moves', '옮길 파일', mv) : ''}</div>`)
+      + (n ? btn('sort', '정리 시작', 1, 0, 'ar') : wd ? btn('fwide', `${wd[1]} ${num1(wd[2])}개 ${wd[0] === 'all' ? '' : '더 '}정리`, 1) : mv ? btn('moves', `옮길 파일 ${num1(mv)}개 확인`, 1) : S.nb ? btn('bin', `지울 파일 ${num1(S.nb)}개 확인`, 1) : '')) + '</div>';
   }
   else if (v === 'group') h = exit1('home') + head(`${esc(S.g.name)}<i>${num1(S.g.n)}</i>`, term(S.g.m), ' big');
   else if (v === 'bin') { const c = S.list.filter(able).length, no = S.list.length - c; h = exit1('home') + head(`지울 파일<i>${num1(S.list.length)}</i>`, no ? `${num1(no)}개는 지금 지울 수 없습니다` : '', ' big') + tub(btn('unbin', '모두 되돌리기') + (no && !c ? btn('stuck', '이유 보기') : '') + (c ? btn('erase', `${num1(c)}개 지우기`, 1) : ''), ' slim'); }
@@ -25,7 +25,7 @@ function draw() {
     if (kind) h += `<div class="kinds"><div role="group" aria-label="종류">${SORTS.map((k, i) => [k, i, S.tally[i]]).filter(k => k[2]).map(([k, i, c]) => `<button data-kind="${i}" aria-pressed="${i === S.kd}">${k.name}<i>${num1(c)}</i></button>`).join('')}</div><button data-do="every">모두 선택</button></div>`;
     h += key('trash', '지우기', 't', 'k0', !L.length) + (bare() ? '' : `<div class="keys k1${groups.length ? '' : ' solo'}">${key('fresh', '새 폴더', 'p', '', !L.length)}${groups.length ? key('folders', '모든 폴더', 'g', '', !L.length) : ''}</div>`) + (kind ? key('clear', '선택 해제', 'x', 'k2', !L.length) : key('later', '나중에', 'ar', 'k2'));
   }
-  num = n; const at0 = $('.scr', ui)?.scrollTop || 0; ui.innerHTML = h; if (v === 'first') { const e = $('.scr', ui); if (e) e.scrollTop = at0; stand(); } mid1(); const kb = $('.kinds > div', ui); if (kb) kb.scrollLeft = ks;
+  num = n; const at0 = $('.scr', ui)?.scrollTop || 0; stage.classList.remove('born'); ui.innerHTML = h; if (v === 'first') { const e = $('.scr', ui); if (e) e.scrollTop = at0; stand(); } mid1(); const kb = $('.kinds > div', ui); if (kb) kb.scrollLeft = ks;
   const b = $('[data-do=trash], [data-do=bin]', ui); if (b) { const r = b.getBoundingClientRect(), o = stage.getBoundingClientRect(); S.sink = { x: r.left - o.left + r.width / 2, y: r.top - o.top + r.height / 2 }; } stage.style.setProperty('--cb', (v === 'group' || v === 'find' ? 28 : TUB() + 44) + 'px');
   const f = v === 'find'; if (bar.hidden === f) bar.hidden = !f; $('.chips', bar).hidden = !!S.word; $('.wipe', bar).hidden = !word.value; play(); dirty = 3;
 }
@@ -57,12 +57,12 @@ async function dig(w) { // 화면에 다 받지 않은 긴 메모는 기록에�
   const words = terms(w); if (!words.length || !items.some(p => p.long)) return; const L = await call('grep', { words }).catch(() => []); if (S.view !== 'find' || S.word !== w || !L.length) return; S.deep = { w, ids: new Set(L) }; const n = S.list.length; if (search(w).length !== n) change(() => { relist(); draw(); }, { dur: 460 });
 }
 function search(w) { const q = terms(w); if (!q.length) return []; return items.filter(p => { if (!alive(p)) return false; if (S.deep?.w === w && S.deep.ids.has(p.id)) return true; const h = [p.label, ...spots(p).flatMap(s => [s.n, srcName(s.s), s.d]), p.body, full(p.t), ...homes(p).map(id => byId[id].name)].join(' ').toLowerCase(); return q.every(x => h.includes(x)); }).sort((a, b) => a.t - b.t); }
-const home = () => { S.fresh = null; Object.assign(S, { view: 'all', g: null, p: null, src: null, word: '', hov: null, hovp: null, info: false, burst: null, pull: null, drop: null, sv: 0, scroll: 0, glide: null }); word.value = ''; index(); relist(); draw(); if (S.wait) setTimeout(renew, 900); };
+const home = () => { Object.assign(S, { view: 'all', g: null, p: null, src: null, word: '', hov: null, hovp: null, info: false, burst: null, pull: null, drop: null, sv: 0, scroll: 0, glide: null }); word.value = ''; index(); relist(); draw(); if (S.wait) setTimeout(renew, 900); };
 function sort(src, first) { hush(); if (!S.n) return; S.past = []; change(() => { S.src = src || null; S.view = 'sort'; S.word = ''; S.scroll = 0; S.hovp = null; index(); relist(); S.q = line2(); S.sel = new Set(); S.wy = 0; if (first) { S.mode = 'one'; S.q = [first, ...S.q.filter(p => p !== first)]; } aim(); S.snap = true; draw(); }, { dur: 860, delay: p => (p.g ? Math.min(20, byId[p.g].i) * 12 : 0) }); }
 const leave = ms => { if (!S.p) setTimeout(() => { if (S.view === 'sort' && !S.p) { S.past = S.past.filter(f => !f.later); change(home, { dur: 780 }); } }, still ? 0 : ms); }; // 모두 정리하면 첫 화면으로
 const newId = () => Math.max(Date.now(), ...groups.map(g => g.id + 1));
 function put(g, more = []) {
-  const L = picked(); if (S.view !== 'sort' || !g) return; if (!L.length) return nudge2(); const made = made0(g); if (made) { g = { id: newId(), name: g.name, m: [], n: 0, x: heap.x, z: heap.z }; }
+  const L = picked(); if (S.view !== 'sort' || !g) return; if (!L.length) return nudge2(); const made = made0(g); if (made) { g = { id: newId(), name: g.name, m: [], n: 0 }; }
   const from = new Map(L.map(p => [p, p.cur])), d = 860, gap = Math.min(70, 420 / L.length), undo = snap(L), also = [];
   keep1(() => change(() => { undo(); if (made) { groups.splice(groups.indexOf(g), 1); delete byId[g.id]; g.el.remove(); later1(); } index(); if (S.view === 'sort') { S.q = [...L, ...S.q]; aim(); } relist(); draw(); }, { dur: 640, top: L[0] }));
   change(() => { if (made) { groups.push(g); byId[g.id] = mark(g); for (const k of ['geo', 'la', 'bw', 'bh', 'bf']) g[k] = k === 'geo' ? spare.geo && { ...spare.geo } : spare[k]; spare.la = 0; } L.forEach(p => { p.g = g.id; p.seq = ++S.seq; p.skip = 0; p.refs = null; }); more.forEach(h => L.forEach(p => { const q = pair(p, h.id, ++S.seq, from.get(p)); (p.refs ??= []).push(q); also.push([q, h, from.get(p)]); })); const gone = new Set(L); S.q = S.q.filter(q => !gone.has(q)); S.sel = new Set(); index(); aim(); draw(); }, { dur: 620 });
@@ -81,6 +81,10 @@ const toggle = p => change(() => { const s = S.mode === 'set' ? S.off : S.sel; s
 function open(g) { hush(); if (!g.n) return; S.past = []; change(() => { S.view = 'group'; S.g = g; S.hov = S.hovp = null; S.scroll = 0; relist(); draw(); }, { dur: 780, from: g, delay: p => (p.g === g.id ? Math.max(0, p.k) * 40 : 0) }); }
 function single(i) { hush(); change(() => { if (S.view !== 'one') S.back = S.view; S.view = 'one'; S.i = i; S.info = false; S.hovp = null; draw(); }, { dur: 540, top: S.list[i] }); }
 function step(d) { if (S.burst) return; const i = clamp(S.i + d, 0, S.list.length - 1); if (i === S.i) return change(() => { S.pull = null; }, { dur: 320, e: outQ }); change(() => { S.i = i; S.pull = null; S.info = false; draw(); }, { dur: 460, e: outQ }); }
+function swap(fn) { // 폴더와 저장 위치를 바꿔 볼 때 판을 하나씩 뒤집는다
+  hush(); const was = marks().filter(g => g !== spare && g.geo && g.la > .5); S.hox = 0; change(fn, { dur: 560 }); if (still) return; const t0 = performance.now();
+  marks().filter(g => g !== spare).forEach((g, i) => { const o = was[i]; g.la = 1; g.in = null; if (o) { o.la = 0; o.flip = null; g.flip = { o, t0: t0 + i * 45, d: 560 }; g.geo = { ...o.geo }; g.gf = { f: { ...o.geo }, t0, d: 560, e: io }; } else { g.flip = g.gf = g.geo = null; g.in = [{ t0: t0 + i * 45, d: 700 }, { t0: t0 + 120 + i * 45, d: 640 }]; } });
+}
 const choose = m => { if (m.pk) return mind(m); if (S.view === 'sort') push1(m); else if (m.src) sort(m.id); else open(m); };
 
 /* ---------- 지울 항목에 모으기 ---------- */
@@ -94,7 +98,7 @@ function restore(L) { L.forEach(p => { p.bin = 0; if (p.from) { const l = p.from
 const settle = () => { index(); if (S.view !== 'bin') { relist(); return draw(); } S.nb ? (relist(), draw()) : home(); }; // 보던 목록이 비면 첫 화면으로
 const back1 = (undo, dur = 600) => keep1(() => change(() => { undo(); index(); relist(); draw(); }, { dur })), withBurst = p => [...new Set([p, p.from, ...(p.from?.shots || p.shots || [])].filter(Boolean))];
 const act = {
-  home() { hush(); S.past = []; change(home, { dur: 720 }); }, stop() { hush(); S.past = []; change(home, { dur: 780, top: S.p }); }, sort: () => sort(), src() { if (S.view === 'src') return; hush(); change(() => { S.view = 'src'; S.scroll = 0; S.hov = S.hovp = null; index(); draw(); }, { dur: 760, delay: p => (p.g ? 0 : p.rnd[4] * 160) }); }, heap() { if (S.view === 'all') return; change(home, { dur: 760, delay: p => (p.g ? 0 : p.rnd[4] * 160) }); },
+  home() { hush(); S.past = []; change(home, { dur: 720 }); }, stop() { hush(); S.past = []; change(home, { dur: 780, top: S.p }); }, sort: () => sort(), src() { if (S.view !== 'src') swap(() => { S.view = 'src'; S.scroll = 0; S.hov = S.hovp = null; index(); draw(); }); }, heap() { if (S.view !== 'all') swap(home); },
   find() { hush(); S.past = []; chips(); S.view = 'find'; S.scroll = 0; S.word = word.value = ''; S.hov = S.hovp = null; draw(); word.focus(); }, put() { put(S.g); },
   later() { const L = S.mode === 'set' ? S.cur?.m : S.p && [S.p]; if (S.mode === 'kind') return act.clear(); if (!L || S.q.length <= L.length) return back(); hush(); const undo = snap(L), gone = new Set(L); keep1(() => change(() => { undo(); S.q = [...L, ...S.q.filter(p => !gone.has(p))]; aim(); draw(); }, { dur: 560, top: L[0] }), true); L.forEach(p => { p.skip = ++S.seq; }); change(() => { S.q = [...S.q.filter(p => !gone.has(p)), ...L]; aim(); draw(); }, { dur: 600 }); },
   clear() { change(() => { S.sel = new Set(); guess(); draw(); }, { dur: 240, e: outQ }); }, every() { change(() => { S.sel = new Set(S.wall); guess(); draw(); }, { dur: 240, e: outQ }); },
