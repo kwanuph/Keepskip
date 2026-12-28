@@ -1,5 +1,6 @@
 //! 고른 폴더를 훑어 파일의 종류, 날짜, 크기, 위치를 읽는다. 온라인 전용 파일은 열지 않는다.
 
+use crate::notes::{self, Note};
 use crate::os;
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime};
 use std::fs::{self, File};
@@ -15,6 +16,18 @@ pub struct Found {
     pub born: i64,
     pub kind: &'static str,
     pub cloud: bool,
+    /// 한곳에서 꺼낸 여러 메모 가운데 하나면 그 메모
+    pub note: Option<Note>,
+}
+
+/// 폴더 하나를 훑어 찾은 것
+#[derive(Default)]
+pub struct Walk {
+    pub files: Vec<Found>,
+    /// 메모 여러 개가 든 파일(.enex)
+    pub packs: Vec<Found>,
+    /// 안에 있는 Obsidian 보관함
+    pub vaults: Vec<PathBuf>,
 }
 
 #[derive(Default, Clone)]
@@ -29,6 +42,12 @@ pub struct Meta {
     pub lon: Option<f64>,
     pub secs: Option<f64>,
     pub body: Option<String>,
+    /// 메모를 마지막으로 고친 때. 쓴 때와 같으면 적지 않는다
+    pub edit: Option<i64>,
+    /// 파일 이름 대신 보일 메모의 제목
+    pub title: Option<String>,
+    /// 정리할 것이 아닌 파일. 내보낸 폴더에 섞인 설정 파일 같은 것
+    pub skip: bool,
 }
 
 const PHOTO: &[&str] = &["jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "bmp", "tif", "tiff", "avif", "jfif"];
@@ -36,11 +55,16 @@ pub const RAW: &[&str] = &["dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2
 const VIDEO: &[&str] = &["mp4", "mov", "m4v", "avi", "mkv", "webm", "wmv", "3gp", "mts", "m2ts"];
 const DOC: &[&str] = &["pdf", "docx", "doc", "hwp", "hwpx", "xlsx", "xls", "csv", "pptx", "ppt", "key", "pages", "numbers", "rtf", "odt"];
 const VOICE: &[&str] = &["m4a", "amr", "3ga", "wav", "aac", "ogg", "opus", "mp3", "caf"];
-const MEMO: &[&str] = &["txt", "md"];
+const MEMO: &[&str] = &["txt", "md", "markdown"];
 
 /// 읽지 않는 폴더. 프로그램이 쓰는 곳이라 파일을 옮기거나 지우면 프로그램이 열리지 않을 수 있다
 const SKIP: &[&str] = &["$recycle.bin", "system volume information", "node_modules", "windows", "program files", "program files (x86)", "programdata", "appdata", "library", "recovery"];
 const PACKED: &[&str] = &["photoslibrary", "app", "bundle", "lrdata", "lrlibrary", "fcpbundle", "imovielibrary", "aplibrary", "framework"];
+
+/// 읽지 않는 폴더의 이름인지. 소문자로 받는다
+pub fn closed(name: &str) -> bool {
+    SKIP.contains(&name) || PACKED.contains(&ext(name).as_str())
+}
 
 /// Mac에서 온 파일은 한글 이름의 자모가 풀려 있기도 하다. 비교하거나 화면에 보일 때는 합친다. 파일을 여는 경로는 그대로 쓴다
 pub fn joined(s: &str) -> String {
@@ -59,21 +83,95 @@ pub fn ext(p: &str) -> String {
 pub fn kind(path: &str) -> Option<&'static str> {
     let e = ext(path);
     let e = e.as_str();
-    if PHOTO.contains(&e) || RAW.contains(&e) {
+    if PHOTO.contains(&e) {
         return Some(if shot(path) { "shot" } else { "photo" });
     }
-    let list = [(VIDEO, "video"), (DOC, "doc"), (VOICE, "voice"), (MEMO, "memo")];
+    if e == "json" {
+        return notes::in_keep(path).then_some("memo");
+    }
+    let list = [(RAW, "photo"), (VIDEO, "video"), (DOC, "doc"), (VOICE, "voice"), (MEMO, "memo")];
     list.iter().find(|(l, _)| l.contains(&e)).map(|(_, k)| *k)
 }
 
-fn shot(path: &str) -> bool {
-    let path = joined(path);
+/// 화면을 찍는 프로그램들의 이름. 폴더 이름이 이와 같으면 그 안의 그림은 스크린샷으로, 동영상은 화면 녹화로 본다
+const TOOLS: &[&str] = &["sharex", "lightshot", "picpick", "픽픽", "알캡처", "alcapture", "칼무리", "kalmuri", "greenshot", "snipaste", "flameshot", "gyazo", "bandicam", "반디캠", "fraps", "radeon relive"];
+
+/// 이름이 그 말로 시작하고 뒤에 숫자나 기호만 이어지는지
+fn only(name: &str, word: &str) -> bool {
+    name.strip_prefix(word).is_some_and(|r| !r.contains(char::is_alphabetic))
+}
+
+fn parts(path: &str) -> (String, Vec<String>) {
+    let path = joined(path).to_lowercase();
     let p = Path::new(&path);
-    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
-    let by_name = ["screenshot", "screen shot", "screencapture", "스크린샷", "화면 캡처", "화면캡처", "캡처"];
-    let by_dir = ["screenshots", "스크린샷", "screen shots"];
-    by_name.iter().any(|s| name.starts_with(s))
-        || p.parent().is_some_and(|d| d.components().any(|c| by_dir.contains(&c.as_os_str().to_string_lossy().to_lowercase().as_str())))
+    let dirs = p.parent().map(|d| d.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    (p.file_stem().and_then(|n| n.to_str()).unwrap_or("").to_string(), dirs)
+}
+
+fn shot(path: &str) -> bool {
+    let (name, dirs) = parts(path);
+    let by_name = ["screenshot", "screen shot", "screen_shot", "screencapture", "screen capture", "스크린샷", "화면 캡처", "화면캡처", "화면 캡쳐", "화면캡쳐", "캡처", "캡쳐", "snipaste", "bandicam 20"];
+    let by_dir = ["screenshots", "스크린샷", "screen shots", "화면 캡처", "화면 캡쳐"];
+    by_name.iter().any(|s| name.starts_with(s)) || only(&name, "capture") || dirs.iter().any(|d| {
+        // Xbox Game Bar는 찍은 화면을 Captures 폴더에 PNG로 둔다
+        by_dir.contains(&d.as_str()) || TOOLS.contains(&d.as_str()) || d == "captures" && ext(path) == "png"
+    })
+}
+
+/// 화면이나 게임을 녹화한 동영상인지
+pub fn recorded(path: &str) -> bool {
+    let (name, dirs) = parts(path);
+    let by_name = ["screen recording", "screen_recording", "screenrecord", "screen-20", "화면 녹화", "화면녹화", "화면 기록", "rpreplay", "bandicam 20"];
+    let by_dir = ["screen recordings", "화면 녹화", "captures"];
+    // OBS는 녹화를 시작한 때만 이름으로 쓴다. 2025-07-19 08-12-05
+    let clock = name.strip_prefix("replay ").unwrap_or(&name);
+    let obs = clock.len() == 19 && clock.bytes().enumerate().all(|(i, b)| match i { 4 | 7 | 13 | 16 => b == b'-', 10 => b == b' ' || b == b'_', _ => b.is_ascii_digit() });
+    by_name.iter().any(|s| name.starts_with(s)) || name.ends_with(".dvr") || obs || dirs.iter().any(|d| by_dir.contains(&d.as_str()) || TOOLS.contains(&d.as_str()))
+}
+
+/// 휴대폰 화면의 크기. 이름이 바뀐 스크린샷을 알아보는 데 쓴다
+const SCREENS: &[(u32, u32)] = &[(640, 1136), (750, 1334), (828, 1792), (1080, 2316), (1080, 2340), (1080, 2400), (1125, 2436), (1170, 2532), (1179, 2556), (1206, 2622), (1242, 2208), (1242, 2688), (1260, 2736), (1284, 2778), (1290, 2796), (1320, 2868), (1440, 3088), (1440, 3120), (1440, 3200)];
+
+/// 이름으로는 모르는 PNG가 스크린샷인지. 파일 앞에 적힌 설명을 먼저 보고, 없으면 크기와 이름을 함께 본다
+pub fn screen(path: &str) -> bool {
+    let read = || -> Option<bool> {
+        let mut f = BufReader::new(File::open(path).ok()?);
+        let mut h = [0u8; 33];
+        f.read_exact(&mut h).ok()?;
+        if &h[..8] != b"\x89PNG\r\n\x1a\n" {
+            return None;
+        }
+        let num = |b: &[u8]| u32::from_be_bytes(b.try_into().unwrap());
+        let (w, t) = (num(&h[16..20]), num(&h[20..24]));
+        loop {
+            let mut c = [0u8; 8];
+            f.read_exact(&mut c).ok()?;
+            let (n, k) = (num(&c[..4]), &c[4..]);
+            if k == b"IDAT" || k == b"IEND" {
+                break;
+            }
+            // iPhone, iPad, Mac은 여기에 Screenshot이라고 적는다
+            if [b"eXIf", b"iTXt", b"tEXt"].contains(&&c[4..8].try_into().unwrap()) && n < 1 << 16 {
+                let mut b = vec![0u8; n as usize];
+                f.read_exact(&mut b).ok()?;
+                if b.windows(10).any(|w| w.eq_ignore_ascii_case(b"screenshot")) {
+                    return Some(true);
+                }
+                f.seek_relative(4).ok()?;
+            } else {
+                f.seek_relative(n as i64 + 4).ok()?;
+            }
+        }
+        Some(SCREENS.contains(&(w.min(t), w.max(t))) && plain_name(path))
+    };
+    read().unwrap_or(false)
+}
+
+/// 카메라나 메신저가 붙인 이름인지. 사람이 지은 이름이면 그린 그림일 수 있다
+fn plain_name(path: &str) -> bool {
+    let (name, _) = parts(path);
+    let word: String = name.chars().filter(|c| c.is_alphabetic()).collect();
+    ["", "img", "image", "photo", "kakaotalk", "file", "picture", "사진", "이미지"].contains(&word.as_str()) || name.len() >= 16 && name.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
 }
 
 pub fn millis(t: SystemTime) -> i64 {
@@ -81,13 +179,14 @@ pub fn millis(t: SystemTime) -> i64 {
 }
 
 /// 절대 시각을 이 컴퓨터의 시계가 가리킨 시각으로 바꾼다
-fn wall(ms: i64) -> i64 {
+pub fn wall(ms: i64) -> i64 {
     DateTime::from_timestamp_millis(ms).map(|d| d.with_timezone(&Local).naive_local().and_utc().timestamp_millis()).unwrap_or(ms)
 }
 
 /// `root` 아래의 파일을 찾는다. `other`는 따로 고른 폴더라 여기서는 읽지 않는다
-pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mut dyn FnMut(usize) -> bool) -> std::io::Result<Vec<Found>> {
+pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mut dyn FnMut(usize) -> bool) -> std::io::Result<Walk> {
     let mut out = Vec::new();
+    let mut all = Walk::default();
     let mut dirs = vec![root.to_path_buf()];
     let first = fs::read_dir(root)?; // 허용받지 못한 폴더는 여기서 알 수 있다
     drop(first);
@@ -100,6 +199,9 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
         // 개발 폴더는 통째로 건너뛴다
         if dir != root && list.iter().any(|e| matches!(e.file_name().to_str(), Some(".git" | "node_modules"))) {
             continue;
+        }
+        if dir != root && list.iter().any(|e| e.file_name() == ".obsidian") {
+            all.vaults.push(dir.clone());
         }
         let (mut films, from) = (Vec::new(), out.len());
         for e in list {
@@ -115,15 +217,19 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
             let path = e.path();
             if m.is_dir() {
                 let low = name.to_lowercase();
-                if !SKIP.contains(&low.as_str()) && !PACKED.contains(&ext(&low).as_str()) && !other.contains(&path) {
+                let small = low == "thumbnails" && dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("screenshots")); // Steam이 스크린샷마다 하나씩 만드는 작은 그림
+                if !closed(&low) && !other.contains(&path) && !small {
                     dirs.push(path);
                 }
                 continue;
             }
             let Some(path) = path.to_str() else { continue };
-            let Some(k) = kind(path) else { continue };
+            let pack = ext(path) == "enex" && want("memo");
+            let Some(k) = (if pack { Some("memo") } else { kind(path) }) else { continue };
             let film = k == "video" && !want(k) && want("photo") && ext(path) == "mov"; // 라이브 포토의 동영상일 수 있다
-            if !want(k) && !film || m.len() < 64 {
+            let maybe = k == "photo" && !want(k) && want("shot") && ext(path) == "png"; // 이름이 바뀐 스크린샷일 수 있다
+            // 메모는 한두 낱말일 때도 있다
+            if !want(k) && !film && !maybe || m.len() < if k == "memo" { 1 } else { 64 } {
                 continue;
             }
             let f = Found {
@@ -133,8 +239,9 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
                 born: m.created().map(millis).unwrap_or(0),
                 kind: k,
                 cloud: os::online_only(&m),
+                note: None,
             };
-            if film { films.push(f) } else { out.push(f) }
+            if film { films.push(f) } else if pack { all.packs.push(f) } else { out.push(f) }
         }
         // 동영상을 고르지 않았어도 사진과 이름이 같은 것은 함께 읽는다. 지우거나 옮길 때 혼자 남지 않게 한다
         if !films.is_empty() {
@@ -144,30 +251,58 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
         }
     }
     go(out.len());
-    Ok(out)
+    all.files = out;
+    Ok(all)
 }
 
 pub fn meta(f: &Found) -> Meta {
     let mut m = Meta::default();
-    if !f.cloud {
+    let mut note = f.note.clone();
+    let mut page = notes::Page::default();
+    if !f.cloud && note.is_none() {
         match f.kind {
             "photo" | "shot" => picture(&f.path, &mut m),
             "video" | "voice" => film(&f.path, &mut m),
-            "memo" => m.body = text(&f.path),
+            "memo" if ext(&f.path) == "json" => {
+                note = notes::keep(&f.path);
+                m.skip = note.is_none();
+            }
+            "memo" => page = notes::page(&f.path).unwrap_or_default(),
             _ => {}
         }
     }
+    if let Some(n) = note {
+        return Meta { t: n.made, exact: true, body: Some(n.body), edit: later(n.edit, n.made), title: Some(n.title).filter(|t| !t.is_empty()), ..m };
+    }
+    let name = Path::new(&f.path).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    let file = wall(if f.born > 0 { f.mtime.min(f.born) } else { f.mtime });
+    // 날짜만 적혀 있으면, 같은 날 저장된 파일은 저장한 시각을 쓴다
+    let day = |t: i64| [file, wall(f.mtime)].into_iter().find(|w| w.div_euclid(86_400_000) == t.div_euclid(86_400_000)).unwrap_or(t + 43_200_000);
+    if let Some((t, x)) = page.made {
+        (m.t, m.exact) = (if x { t } else { day(t) }, true);
+    }
     if m.t == 0 {
-        let file = if f.born > 0 { f.mtime.min(f.born) } else { f.mtime };
-        let name = Path::new(&f.path).file_stem().and_then(|s| s.to_str()).unwrap_or("");
         m.t = match dated(&joined(name)) {
             Some((t, true)) => t,
-            // 이름에 날짜만 있으면, 같은 날 저장된 파일은 저장한 시각을 쓴다
-            Some((t, false)) => [wall(file), wall(f.mtime)].into_iter().find(|w| w.div_euclid(86_400_000) == t.div_euclid(86_400_000)).unwrap_or(t + 43_200_000),
-            None => wall(file),
+            Some((t, false)) => day(t),
+            None => file,
         };
     }
+    if f.kind == "memo" {
+        m.body = Some(page.body).filter(|b| !b.is_empty());
+        // 내보내거나 받은 파일의 고친 때는 글을 고친 때가 아니다
+        let export = notes::notion(&f.path);
+        m.edit = page.edit.or((!export).then(|| wall(f.mtime))).and_then(|e| later(e, m.t));
+        if export {
+            m.title = Some(joined(name.rsplit_once(' ').map(|x| x.0).unwrap_or(name)));
+        }
+    }
     m
+}
+
+/// 쓴 때보다 1분 넘게 지나서 고쳤을 때만 고친 때를 적는다
+fn later(edit: i64, made: i64) -> Option<i64> {
+    (edit - made >= 60_000).then_some(edit)
 }
 
 fn picture(path: &str, m: &mut Meta) {
@@ -287,36 +422,13 @@ fn boxes(f: &mut File, mut at: u64, end: u64, depth: u8, m: &mut Meta) -> Option
     Some(())
 }
 
-/// 메모 파일의 앞부분
-fn text(path: &str) -> Option<String> {
-    let mut b = Vec::new();
-    File::open(path).ok()?.take(6000).read_to_end(&mut b).ok()?;
-    let s = match b.as_slice() {
-        [0xff, 0xfe, r @ ..] => encoding_rs::UTF_16LE.decode(r).0.into_owned(),
-        [0xfe, 0xff, r @ ..] => encoding_rs::UTF_16BE.decode(r).0.into_owned(),
-        r => {
-            let r = r.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(r);
-            match std::str::from_utf8(r) {
-                Ok(s) => s.to_string(),
-                // 앞부분만 읽어 마지막 글자가 잘린 경우
-                Err(e) if e.valid_up_to() + 4 > r.len() => String::from_utf8_lossy(&r[..e.valid_up_to()]).into_owned(),
-                Err(_) => encoding_rs::EUC_KR.decode(r).0.into_owned(),
-            }
-        }
-    };
-    let s = s.replace('\r', "");
-    let s = s.strip_prefix("---\n").and_then(|r| r.split_once("\n---\n")).map(|(_, r)| r.to_string()).unwrap_or(s);
-    let s: String = s.trim().nfc().take(700).collect();
-    (!s.is_empty()).then_some(s)
-}
-
 fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> Option<i64> {
     let day = NaiveDate::from_ymd_opt(y, mo, d).filter(|_| (1990..=2100).contains(&y))?;
     day.and_hms_opt(h, mi, s.min(59)).map(|t: NaiveDateTime| t.and_utc().timestamp_millis())
 }
 
 /// 파일 이름에 적힌 날짜. IMG_20250719_123456, 2025-07-19 12.34.56, 20250719 같은 모양을 읽는다. 뒤의 값은 시각까지 적혀 있는지
-fn dated(name: &str) -> Option<(i64, bool)> {
+pub fn dated(name: &str) -> Option<(i64, bool)> {
     let c: Vec<char> = name.chars().collect();
     let digits = |i: usize, n: usize| -> Option<u32> {
         let s = c.get(i..i + n)?;
@@ -390,5 +502,52 @@ mod tests {
         assert_eq!(kind(&apart), Some("shot"));
         assert_eq!(kind("C:/a/계약.hwpx"), Some("doc"));
         assert_eq!(kind("C:/a/setup.exe"), None);
+        assert_eq!(kind("C:/a/Keep/장보기.json"), Some("memo"));
+        assert_eq!(kind("C:/a/package.json"), None);
+        for p in ["Videos/Captures/게임 2025-07-19 08-12-05.png", "Documents/ShareX/Screenshots/2025-07/chrome_a1.png", "Documents/Lightshot/a.png", "Desktop/캡쳐2.png", "Desktop/Capture.PNG", "Steam/userdata/1/760/remote/620/screenshots/20250719081205_1.jpg", "Bandicam/bandicam 2025-07-19 08-12-05-123.jpg"] {
+            assert_eq!(kind(p), Some("shot"), "{p}");
+        }
+        for p in ["Pictures/captured moment.jpg", "Videos/Captures/IMG_1.jpg", "Pictures/Capture One/a.jpg"] {
+            assert_eq!(kind(p), Some("photo"), "{p}");
+        }
+    }
+
+    #[test]
+    fn recordings() {
+        for p in ["Videos/Screen Recordings/a.mp4", "Videos/2025-07-19 08-12-05.mkv", "Videos/Replay 2025-07-19 08-12-05.mkv", "Desktop/게임 2025.07.19 - 08.12.05.03.DVR.mp4", "Downloads/Screen_Recording_20250719_081205_Chrome.mp4", "DCIM/RPReplay_Final1752912725.MP4", "Desktop/화면 기록 2025-07-19 오전 8.12.05.mov"] {
+            assert!(recorded(p), "{p}");
+        }
+        for p in ["Videos/IMG_1.mov", "Videos/20250719_081205.mp4", "Videos/여행/클립.mp4"] {
+            assert!(!recorded(p), "{p}");
+        }
+        assert_eq!(show("게임 2025.07.19 - 08.12.05.03.DVR"), Some(("2025-07-19 08:12:05".into(), true)));
+        assert_eq!(show("bandicam 2025-07-19 08-12-05-123"), Some(("2025-07-19 08:12:05".into(), true)));
+    }
+
+    #[test]
+    fn renamed_screens() {
+        let dir = std::env::temp_dir().join(format!("keepskip-screen-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let put = |n: &str, w: u32, h: u32| {
+            let p = dir.join(n);
+            image::RgbImage::new(w, h).save(&p).unwrap();
+            p.to_str().unwrap().to_string()
+        };
+        assert!(screen(&put("IMG_1234.PNG", 1179, 2556)));
+        assert!(screen(&put("KakaoTalk_20250719_081205123.png", 1080, 2340)));
+        assert!(!screen(&put("입면 시안.png", 1179, 2556)));
+        let p = put("IMG_1.png", 1920, 1080);
+        assert!(!screen(&p));
+        // Mac이 적는 설명이 들어 있으면 크기와 이름에 상관없이 스크린샷이다
+        let mut b = fs::read(&p).unwrap();
+        let note = b"UserComment\0Screenshot";
+        let mut c = (note.len() as u32).to_be_bytes().to_vec();
+        c.extend(b"tEXt");
+        c.extend(note);
+        c.extend([0; 4]);
+        b.splice(33..33, c);
+        fs::write(&p, b).unwrap();
+        assert!(screen(&p));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

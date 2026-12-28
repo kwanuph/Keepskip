@@ -15,6 +15,8 @@ use std::io;
 use std::os::macos::fs::MetadataExt;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -213,6 +215,67 @@ pub fn clouds() -> Vec<(&'static str, PathBuf)> {
         l.push((name, p));
     }
     l
+}
+
+/// Mac에서는 사용자 폴더 안만 더 찾는다
+pub fn fixed() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+pub fn steam() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").filter(|_| std::env::var_os("KEEPSKIP_HOME").is_none())?;
+    Some(PathBuf::from(home).join("Library/Application Support/Steam"))
+}
+
+/// 이 컴퓨터가 쓰는 프로그램으로 연다
+pub fn open(path: &Path) -> bool {
+    Command::new("/usr/bin/open").arg("--").arg(path).status().is_ok_and(|s| s.success())
+}
+
+pub fn has_notes() -> bool {
+    Path::new("/System/Applications/Notes.app").is_dir()
+}
+
+pub fn notes_open() -> bool {
+    Command::new("/usr/bin/pgrep").args(["-x", "Notes"]).output().is_ok_and(|o| o.status.success())
+}
+
+/// 잠근 메모와 최근 삭제된 메모는 빼고, 메모 앱에 있는 글을 받는다. 붙은 그림과 파일은 받지 않는다
+const NOTES: &str = r#"(() => {
+  const app = Application('Notes'), gone = new Set();
+  const trash = ['Recently Deleted', '최근 삭제된 항목', '最近削除した項目', '最近删除', '最近刪除', 'Zuletzt gelöscht', 'Eliminados', 'Supprimées récemment'];
+  for (const f of app.folders()) if (trash.includes(f.name())) for (const id of f.notes.id()) gone.add(id);
+  const all = app.notes, id = all.id(), name = all.name(), made = all.creationDate(), edit = all.modificationDate(), lock = all.passwordProtected();
+  let text = null; try { text = all.plaintext(); } catch (e) {}
+  const one = i => { try { return app.notes.byId(id[i]).plaintext(); } catch (e) { return ''; } };
+  return JSON.stringify(id.map((k, i) => gone.has(k) || lock[i] ? null : [k, name[i] || '', +made[i], +edit[i], (text && text.length === id.length ? text[i] : one(i)) || '']).filter(Boolean));
+})()"#;
+
+/// 처음 부르면 macOS가 메모 앱을 써도 되는지 묻고, 답할 때까지 기다린다
+pub fn apple_notes(stop: &AtomicBool) -> Result<String, &'static str> {
+    let mut run = Command::new("/usr/bin/osascript").args(["-l", "JavaScript", "-e", NOTES]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| "off")?;
+    // 메모가 많으면 받는 글도 길다. 끝나기를 기다리는 동안 따로 읽는다
+    fn all(p: Option<impl io::Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+        std::thread::spawn(move || p.map(|mut p| io::read_to_string(&mut p).unwrap_or_default()).unwrap_or_default())
+    }
+    let (out, err) = (all(run.stdout.take()), all(run.stderr.take()));
+    let ok = loop {
+        if let Some(s) = run.try_wait().map_err(|_| "off")? {
+            break s.success();
+        }
+        if stop.load(Ordering::Relaxed) {
+            let _ = run.kill();
+            let _ = run.wait();
+            return Err("stop");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let (out, err) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
+    if ok {
+        return Ok(out);
+    }
+    eprintln!("Apple 메모를 읽지 못함: {err}");
+    Err(if err.contains("-1743") { "auto" } else { "off" })
 }
 
 /// iCloud에 데스크탑과 문서 폴더를 맞추고 있는지

@@ -15,7 +15,8 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::UI::Shell::*;
-use windows::core::{HRESULT, HSTRING, PCWSTR, Ref, Result as Win, implement};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{HRESULT, HSTRING, PCWSTR, Ref, Result as Win, implement, w};
 
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
@@ -210,6 +211,39 @@ pub fn screenshots() -> Option<PathBuf> {
         CoTaskMemFree(Some(p.0 as *const _));
         s.map(PathBuf::from)
     }
+}
+
+/// 이 PC에 달린 드라이브. 네트워크와 USB는 저장 위치 목록에서 따로 고른다
+pub fn fixed() -> Vec<PathBuf> {
+    let set = unsafe { GetLogicalDrives() };
+    (0..26u8).filter(|i| set >> i & 1 == 1).map(|i| format!("{}:\\", (b'A' + i) as char)).filter(|r| unsafe { GetDriveTypeW(&HSTRING::from(r)) } == DRIVE_FIXED).map(PathBuf::from).collect()
+}
+
+/// Steam은 찍은 화면을 자기 폴더 안에 둔다
+pub fn steam() -> Option<PathBuf> {
+    if std::env::var_os("KEEPSKIP_HOME").is_some() {
+        return None;
+    }
+    Some(PathBuf::from(std::env::var_os("ProgramFiles(x86)")?).join("Steam"))
+}
+
+/// 이 컴퓨터가 쓰는 프로그램으로 연다
+pub fn open(path: &Path) -> bool {
+    let p = HSTRING::from(path);
+    unsafe { ShellExecuteW(None, w!("open"), &p, None, None, SW_SHOWNORMAL) }.0 as isize > 32
+}
+
+/// Apple 메모는 Mac에만 있다
+pub fn has_notes() -> bool {
+    false
+}
+
+pub fn notes_open() -> bool {
+    false
+}
+
+pub fn apple_notes(_: &std::sync::atomic::AtomicBool) -> Result<String, &'static str> {
+    Err("off")
 }
 
 /// 시스템이 깔린 드라이브를 뺀 나머지 드라이브

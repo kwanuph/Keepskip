@@ -27,7 +27,7 @@ struct Row {
 
 /// 파일과, 그 파일과 함께 다니는 파일
 fn rows(db: &Connection, id: i64) -> Sql<Vec<Row>> {
-    db.prepare("select id, path, size, mtime from file where id = ?1 or mate = ?1 order by id = ?1 desc")?
+    db.prepare("select id, path, size, mtime from file where (id = ?1 or mate = ?1) and part is null order by id = ?1 desc")?
         .query_map([id], |r| Ok(Row { id: r.get(0)?, path: PathBuf::from(r.get::<_, String>(1)?), size: r.get(2)?, mtime: r.get(3)? }))?.collect()
 }
 

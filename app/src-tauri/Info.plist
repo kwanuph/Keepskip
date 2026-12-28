@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>ko</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>메모 앱에 있는 글을 읽어 사진과 함께 정리하는 데 사용합니다.</string>
 	<key>NSDesktopFolderUsageDescription</key>
 	<string>데스크탑에 있는 사진과 문서를 정리하는 데 사용합니다.</string>
 	<key>NSDocumentsFolderUsageDescription</key>

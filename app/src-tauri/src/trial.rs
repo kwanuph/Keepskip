@@ -26,7 +26,7 @@ fn bench(name: &str) -> Bench {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("사진/여행")).unwrap();
     let db = store::open(&dir.join("test.db")).unwrap();
-    let keep = Keep { db: db.into(), cache: dir.join("cache"), pool: pics::Pool::new(1), reading: Default::default(), stop: Default::default(), nobin: Default::default() };
+    let keep = Keep { db: db.into(), cache: dir.join("cache"), pool: pics::Pool::new(1), reading: Default::default(), stop: Default::default(), look: Default::default(), nobin: Default::default() };
     Bench { dir, keep }
 }
 
@@ -124,6 +124,101 @@ fn changed_files_stay() {
     assert!(from.join("a.jpg").exists());
 }
 
+/// 메모 앱에서 내보낸 것과 Obsidian 보관함을 읽고, 다시 읽어도 정리한 것이 남는지 본다
+#[test]
+fn memos() {
+    let b = bench("memos");
+    let from = b.dir.join("문서");
+    let enex = |two: &str| {
+        let note = |t: &str, d: &str| format!("<note><title>{t}</title><content><![CDATA[<en-note><div>{t} 내용</div></en-note>]]></content><created>{d}T010203Z</created></note>");
+        fs::write(from.join("내보낸 메모.enex"), format!("<?xml version=\"1.0\"?><en-export>{}{two}</en-export>", note("첫 메모", "20240301"))).unwrap();
+        note("둘째 메모", "20240302")
+    };
+    fs::create_dir_all(from.join("Keep")).unwrap();
+    let two = enex("");
+    enex(&two);
+    fs::write(from.join("Keep/장보기.json"), r#"{"title":"장보기","textContent":"우유","createdTimestampUsec":1752912725000000,"userEditedTimestampUsec":1752922725000000}"#).unwrap();
+    fs::write(from.join("Keep/Labels.json"), r#"{"labels":[]}"#).unwrap();
+    fs::create_dir_all(from.join("보관함/.obsidian")).unwrap();
+    fs::write(from.join("보관함/통영.md"), format!("---\ncreated: 2025-07-19 08:12\nupdated: 2025-08-13 21:00\n---\n케이블카 {} 마지막", "가".repeat(3000))).unwrap();
+    fs::write(from.join("짧은 글.txt"), "짧다").unwrap();
+    let s = b.connect(&from);
+    assert_eq!(b.read(s), 5);
+    let all = b.items();
+    let of = |n: &str| all.iter().find(|i| i["sp"][0]["n"] == n).unwrap_or_else(|| panic!("{n} 없음"));
+    assert_eq!(all.len(), 5);
+    assert_eq!((of("첫 메모")["b"].as_str(), of("첫 메모")["sp"][0]["a"].as_str(), of("첫 메모")["sp"][0]["d"].as_str()), (Some("첫 메모\n\n첫 메모 내용"), Some("Evernote"), Some("내보낸 메모.enex")));
+    assert_eq!((of("장보기")["sp"][0]["a"].as_str(), of("장보기")["e"].as_i64().unwrap() - of("장보기")["t"].as_i64().unwrap()), (Some("Google Keep"), 10_000_000));
+    let vault = of("통영.md");
+    assert_eq!((vault["sp"][0]["a"].as_str(), vault["l"].as_bool(), vault["b"].as_str().unwrap().chars().count()), (Some("Obsidian"), Some(true), 2000));
+    assert_eq!((vault["t"].as_i64(), vault["e"].as_i64()), (Some(1_752_912_720_000), Some(1_755_118_800_000)));
+    assert!(of("짧은 글.txt")["sp"][0].get("a").is_none());
+    let db = || b.keep.db.lock().unwrap();
+    let id = vault["id"].as_i64().unwrap();
+    assert!(store::body(&db(), id).unwrap().unwrap().ends_with("마지막"));
+    assert_eq!(store::grep(&db(), &["마지막".into()]).unwrap(), [id]);
+
+    assert_eq!(b.read(s), 0); // 그대로면 다시 읽지 않는다
+    let first = of("첫 메모")["id"].as_i64().unwrap();
+    store::save(&mut db(), serde_json::from_value(serde_json::json!({ "add": [[7, "여행"]], "items": [{ "id": first, "bin": 0, "later": 0, "lead": null, "fo": [[7, 1]] }] })).unwrap()).unwrap();
+    // 내보낸 파일 안의 메모는 파일을 지우거나 옮기지 않는다
+    assert_eq!(files::delete(&b.keep, &[first], false, &|_| {}).unwrap()[0].why, Some("gone"));
+    let list = serde_json::from_value::<Vec<files::Move>>(serde_json::json!([{ "id": first, "folder": "여행" }])).unwrap();
+    assert_eq!(files::relocate(&b.keep, &b.dir.join("Keepskip"), &list, &|_| {}).unwrap().list[0].why, Some("gone"));
+    // Keepskip에서 뺀 메모는 다시 내보내도 나타나지 않고, 폴더에 넣은 메모는 그대로 있다
+    store::hide(&db(), of("둘째 메모")["id"].as_i64().unwrap()).unwrap();
+    enex(&format!("{two}<note><title>셋째</title><created>20240303T010203Z</created></note>"));
+    b.read(s);
+    let names: Vec<String> = b.items().iter().map(|i| i["sp"][0]["n"].as_str().unwrap().to_string()).collect();
+    assert!(names.contains(&"셋째".into()) && names.contains(&"첫 메모".into()) && !names.contains(&"둘째 메모".into()), "{names:?}");
+    // 파일을 다른 폴더로 옮겨도 정리한 것을 잃지 않는다
+    fs::rename(from.join("내보낸 메모.enex"), from.join("Keep/옮긴 메모.enex")).unwrap();
+    b.read(s);
+    let again = b.items();
+    let kept = again.iter().find(|i| i["sp"][0]["n"] == "첫 메모").unwrap();
+    assert_eq!((kept["id"].as_i64(), kept["fo"][0][0].as_i64(), kept["sp"][0]["d"].as_str().map(|d| d.replace('\\', "/"))), (Some(first), Some(7), Some("Keep/옮긴 메모.enex".into())));
+}
+
+/// 스크린샷만 골랐을 때 이름이 바뀐 것도 찾고, 다른 PNG는 들이지 않는다
+#[test]
+fn only_screens() {
+    let b = bench("screens");
+    let from = b.dir.join("사진");
+    RgbImage::new(1179, 2556).save(from.join("IMG_1234.PNG")).unwrap();
+    RgbImage::new(1920, 1080).save(from.join("조감도.png")).unwrap();
+    picture(&from.join("Screenshot 2025-07-19 081205.png"), 1);
+    let s = b.connect(&from);
+    store::set(&b.keep.db.lock().unwrap(), "picks", "shot").unwrap();
+    assert_eq!(b.read(s), 2);
+    assert!(b.items().iter().all(|i| i["k"] == "shot"));
+    assert_eq!(b.read(s), 0);
+    store::set(&b.keep.db.lock().unwrap(), "picks", "photo").unwrap();
+    assert_eq!(b.read(s), 1);
+}
+
+/// 전에 쓰던 기록을 열어도 정리한 것이 남고, 바뀐 규칙으로 다시 읽는다
+#[test]
+fn old_record() {
+    let b = bench("old");
+    let from = b.dir.join("사진");
+    fs::write(from.join("글.md"), "---\ncreated: 2024-02-29 10:00\n---\n본문").unwrap();
+    let at = b.dir.join("old.db");
+    let db = rusqlite::Connection::open(&at).unwrap();
+    db.execute_batch(store::TABLES).unwrap();
+    db.pragma_update(None, "user_version", 1).unwrap();
+    let m = fs::metadata(from.join("글.md")).unwrap();
+    db.execute("insert into source (path, name) values (?, '사진')", [from.to_str().unwrap()]).unwrap();
+    db.execute("insert into file (id, source, path, size, mtime, kind, t, exact, w, h, body, later) values (5, 1, ?, ?, ?, 'memo', 1, 0, 0, 0, '앞', 3)", rusqlite::params![from.join("글.md").to_str().unwrap(), m.len() as i64, crate::scan::millis(m.modified().unwrap())]).unwrap();
+    store::set(&db, "picks", "memo").unwrap();
+    drop(db);
+    *b.keep.db.lock().unwrap() = store::open(&at).unwrap();
+    assert_eq!(b.read(1), 1);
+    let i = &b.items()[0];
+    assert_eq!((i["id"].as_i64(), i["b"].as_str(), i["t"].as_i64(), i["later"].as_i64()), (Some(5), Some("본문"), Some(1_709_200_800_000), Some(3)));
+    assert_eq!(b.read(1), 0);
+    drop(store::open(&at).unwrap()); // 다시 열어도 문제가 없다
+}
+
 /// 외장 드라이브는 고친 때를 거칠게 적는다. 옮긴 뒤에 다시 읽은 값으로 기록을 맞추는지 본다
 #[test]
 fn coarse_clock() {
@@ -148,6 +243,16 @@ mod mac {
     fn sh(cmd: &str, args: &[&str]) {
         let o = Command::new(cmd).args(args).output().unwrap();
         assert!(o.status.success(), "{cmd} {args:?}\n{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    }
+
+    /// 메모 앱을 열기 때문에 GitHub의 Mac에서만 돌린다
+    #[test]
+    #[ignore = "실제 메모 앱을 연다"]
+    fn apple_notes() {
+        let l = crate::notes::apple(&os::apple_notes(&Default::default()).unwrap()).unwrap();
+        println!("메모 {}개", l.len());
+        let n = l.iter().find(|n| n.body.contains("케이블카 아홉 시")).expect("샘플 메모");
+        assert!(n.body.starts_with("통영\n") && n.made > 1_700_000_000_000 && n.key.starts_with("x-coredata"), "{n:?}");
     }
 
     #[test]

@@ -7,7 +7,7 @@ function setSources(L) { // 저장 위치마다 상에 놓을 더미를 하나�
 }
 function rule(s) { // 저장 위치마다: ok 지울 수 있는지, hard 휴지통이 없는지, app 원래 앱에 남기는 메모인지, say 안내
   const r = srcOf(s), name = r?.name || '알 수 없는 위치', no = say => ({ name, ok: false, say }), keep = '휴지통을 비우기 전까지 되살릴 수 있습니다';
-  if (!r?.online) return no('연결되어 있지 않습니다. 연결한 뒤 지울 수 있습니다'); if (r.app) return { name, ok: true, app: r.app, say: `Keepskip에서만 사라지고 ${r.app}에는 남습니다` }; if (s.c) return no(`온라인 전용 파일입니다. ${HERE()}에 내려받은 뒤 지울 수 있습니다`);
+  if (!r?.online) return no('연결되어 있지 않습니다. 연결한 뒤 지울 수 있습니다'); const app = r.app || s.a; if (app) return { name, ok: true, app, say: `Keepskip에서만 사라지고 ${app}에는 남습니다` }; if (s.c) return no(`온라인 전용 파일입니다. ${HERE()}에 내려받은 뒤 지울 수 있습니다`);
   return r.bin ? { name, ok: true, say: r.cloud ? `${keep}. ${r.cloud}에 연결한 다른 기기에서도 지워집니다` : keep } : { name, ok: true, hard: true, say: '휴지통이 없어 되살릴 수 없습니다' };
 }
 const able = p => p.sp.some(s => rule(s).ok), places1 = p => [...new Set(p.sp.map(s => s.s))], at1 = (p, id) => p.sp.filter(s => s.s === id), all1 = p => [p, ...(p.shots || []).filter(q => q !== p)]; // all1: 연사면 모든 장면
@@ -59,7 +59,7 @@ async function finish(pick, skip) { // skip: 휴지통이 없는 곳의 파일�
 
 /* ---------- 실제 폴더로 옮기기 ---------- */
 const dirName = s => { s = [...s].map(c => (c < ' ' || c === '\x7f' || '<>:"/\\|?*'.includes(c) ? ' ' : c)).join('').split(/\s+/).filter(Boolean).join(' ').replace(/^[. ]+|[. ]+$/g, ''); return !s || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(s.split('.')[0]) ? `폴더 ${s}`.trim() : s; }; // files.rs의 dir_name과 같은 규칙
-const inRoot = s => srcOf(s)?.root && srcOf(s).path === B.root, goTo = g => [B.root, dirName(g.name)].join(SEP()), canGo = s => { const r = srcOf(s); return r?.online && !r.app && !s.c && (r.root || S.real.has(r.id)); };
+const inRoot = s => srcOf(s)?.root && srcOf(s).path === B.root, goTo = g => [B.root, dirName(g.name)].join(SEP()), canGo = s => { const r = srcOf(s); return r?.online && !r.app && !s.a && !s.c && (r.root || S.real.has(r.id)); };
 const ride = (q, g) => { const d = dirName(g.name).toLowerCase(); return q.lost || q.sp.some(s => inRoot(s) && s.d.toLowerCase() === d) ? null : q.sp.find(canGo) || null; }, cargo = p => all1(p).map(q => ride(q, byId[p.g])).filter(Boolean), movable = () => (S.real.size || sources.some(s => s.root) ? items.filter(p => p.g && alive(p) && cargo(p).length) : []); // ride: 옮길 파일. 이미 그 폴더에 있으면 없다
 act.real = () => {
   hush(); const has = new Map(); items.forEach(p => { if (!p.gone && !p.bin && !p.lead) places1(p).forEach(id => has.set(id, (has.get(id) || 0) + 1)); }); const L = sources.filter(s => !s.root && !s.app), e = sheet('real', '실제 폴더로 옮기기', '<p class="say">켠 폴더의 파일만 옮깁니다. 정리한 폴더와 같은 이름의 폴더에 담고, 옮기기 전에 목록을 보여 줍니다</p><div class="dest"></div>' + `<ul>${L.map(s => `<li><button role="switch" data-spot="${s.id}" aria-checked="${S.real.has(s.id)}"${s.online ? '' : ' disabled'}><span><b>${esc(s.name)}</b><i>${s.online ? '' : '연결 안 됨, '}파일 ${num1(has.get(s.id) || 0)}개${s.cloud && s.cloud !== B.rootCloud ? `, 옮기면 ${esc(s.cloud)}에서 빠집니다` : ''}</i></span><em></em></button></li>`).join('')}</ul><div class="two"></div>`);
@@ -80,3 +80,12 @@ async function carry(L) { // 실제로 옮긴다. 실행 취소를 누르면 모
   const ok = new Set(r.list.filter(d => d.ok).map(d => own.get(d.id)[0])), bad = r.list.filter(d => !d.ok).map(d => [own.get(d.id)[1], d.why]); gs.forEach(id => { if (byId[id] && ok.size) byId[id].sv = -5.5; });
   if (ok.size) { keep1(async () => { const w = working('되돌리는 중', ok.size); let l = []; try { l = await call('unmove', { batch: r.batch }); } catch (e) { console.error('되돌리지 못했습니다', e); } await reload(); w.end(); const no = l.filter(d => !d.ok).map(d => [own.get(d.id)?.[1] || '파일', d.why]); no.length || !l.length ? failed('되돌리지 못한 파일', no.length ? no : [['파일', 'busy']]) : toast(`${num1(ok.size)}개 되돌림`, true); }); toast(`${num1(ok.size)}개 옮김`); } if (bad.length) failed('옮기지 못한 파일', bad);
 }
+
+/* ---------- 메모 전체 보기와 다른 앱에서 열기 ---------- */
+const written = p => [`${full(p.t)} ${clock(p.t)}${p.exact ? '에 씀' : ''}`, p.edit && `${full(p.edit)} ${clock(p.edit)}에 고침`].filter(Boolean);
+act.open = async () => { const q = front(), p = q && (q.ref || q); if (p) await call('open', { id: p.sp[0].f }).catch(() => toast('이 파일을 열 앱이 없습니다', true)); };
+act.whole = async () => { // 종이에 다 담기지 않은 메모를 처음부터 끝까지 읽는다
+  const q = front(), p = q && (q.ref || q); if (!p) return; hush(); const t = p.long ? await call('body', { id: p.sp[0].f }).catch(() => null) || p.body : p.body; if (front() !== q || $('.sheet', stage)) return;
+  const e = sheet('memo1', p.label, `<p class="when2">${written(p).map(w => `<span>${w}</span>`).join('')}</p><div class="read" tabindex="0"></div>`), box = $('.read', e);
+  box.innerHTML = t.split('\n').map(l => { const k = PAGES.TICK.exec(l), li = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(l); return k ? `<p class="tk${k[1] === ' ' ? '' : ' on'}"><svg class="ck"><use href="#ck"/></svg><span>${esc(PAGES.tidy(k[2]))}</span></p>` : /^#{1,6}\s/.test(l) ? `<h3>${esc(PAGES.tidy(l))}</h3>` : li ? `<p class="li" style="--in:${Math.min(4, li[1].replace(/\t/g, '  ').length >> 1)}"><i>${/\d/.test(li[2]) ? li[2] : '–'}</i><span>${esc(PAGES.tidy(li[3]))}</span></p>` : l.trim() ? `<p>${esc(PAGES.tidy(l))}</p>` : '<p class="gap"></p>'; }).join(''); box.focus({ preventScroll: true });
+};

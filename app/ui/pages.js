@@ -17,9 +17,10 @@ const PAGES = (() => {
   }
   const tidy = t => t.replace(/^#{1,6}\s+/, '').replace(/^[*-]\s+(?!\[)/, '').replace(/\*\*|__|`/g, '').replace(/!?\[\[?([^\]]*)\]?\](\([^)]*\))?/g, '$1').trim();
   const stem = p => p.name.replace(/\.[^.]+$/, ''), lines = p => (p.body || stem(p)).split('\n').filter(t => t.trim());
-  const TICK = /^\s*[-*]\s+\[( |x|X)\]\s*(.*)$/, todo = p => lines(p).filter(t => TICK.test(t)).length > 1;
-  const note = p => { const o = []; lines(p).slice(0, 24).forEach((t, i) => { if (o.length < 13) wrap(tidy(t), 252, i ? 20 : 26, 400, MEMO, i ? 13 - o.length : 3).forEach(l => o.push([l, !i])); }); return o; };
+  const TICK = /^\s*[-*]\s+\[( |x|X)\]\s*(.*)$/, todo = p => { const L = lines(p), n = L.filter(t => TICK.test(t)).length; return n > 1 && n * 2 >= L.length; }, soft = t => { const m = TICK.exec(t); return m ? `${m[1] === ' ' ? '–' : '✓'} ${tidy(m[2])}` : tidy(t); }; // 할 일이 절반이 넘으면 목록으로, 아니면 글로 그린다
+  const note = p => { const o = []; lines(p).slice(0, 24).forEach((t, i) => { if (o.length < 13) wrap(soft(t), 252, i ? 20 : 26, 400, MEMO, i ? 13 - o.length : 3).forEach(l => o.push([l, !i])); }); return o; };
   const list = p => lines(p).slice(0, 11).map(t => { const m = TICK.exec(t); return m ? { on: m[1] !== ' ', t: wrap(tidy(m[2]), 212, 20, 400, SYS, 1)[0] } : { head: true, t: wrap(tidy(t), 252, 24, 700, SYS, 1)[0] }; });
+  const more = p => { if (todo(p)) return lines(p).length > 11; let n = 0; return lines(p).some((t, i) => { const l = wrap(soft(t), 252, i ? 20 : 26, 400, MEMO); if (!i && l.length > 3) return true; n += l.length; return n > 13; }); }; // 종이에 다 담기지 않는 글인지
   const COLOR = { PDF: '#d3412f', HWP: '#2a72d8', HWPX: '#2a72d8', DOC: '#2b5fb4', DOCX: '#2b5fb4', XLS: '#1f8a57', XLSX: '#1f8a57', CSV: '#1f8a57', NUMBERS: '#1f8a57', PPT: '#c9512c', PPTX: '#c9512c', KEY: '#c9512c' };
   const badge = (c, t, x, y) => { c.font = `700 14px ${SYS}`; const w = c.measureText(t).width + 16; box(c, x, y, w, 24, 6, COLOR[t] || '#5b5e66'); say(c, t, x + 8, y + 17, 14, 700, '#fff'); return w; };
   const draw = {
@@ -40,5 +41,5 @@ const PAGES = (() => {
   };
   const of = p => (p.kind === 'voice' ? 'voice' : p.kind === 'memo' ? (todo(p) ? 'todo' : 'note') : 'file'), wide = p => (p.kind === 'voice' ? 400 : 300);
   const size = p => [wide(p), Math.round(draw[of(p)].h(p))];
-  return { size, paint(p, k, o = {}) { const [w, h] = size(p), v = document.createElement('canvas'); v.width = Math.round(w * k); v.height = Math.round(h * k); const c = v.getContext('2d'); c.scale(k, k); draw[of(p)].d(c, p, h, o); return v; } };
+  return { size, tidy, TICK, more, paint(p, k, o = {}) { const [w, h] = size(p), v = document.createElement('canvas'); v.width = Math.round(w * k); v.height = Math.round(h * k); const c = v.getContext('2d'); c.scale(k, k); draw[of(p)].d(c, p, h, o); return v; } };
 })();

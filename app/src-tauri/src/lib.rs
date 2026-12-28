@@ -1,4 +1,6 @@
 mod files;
+mod look;
+mod notes;
 mod pics;
 mod scan;
 mod store;
@@ -20,7 +22,7 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tauri::http::{Request, Response, StatusCode};
 #[cfg(windows)]
 use tauri::image::Image;
@@ -37,6 +39,8 @@ pub struct Keep {
     /// 폴더를 읽는 동안에는 파일을 지우거나 옮기지 않는다
     pub reading: Mutex<()>,
     pub stop: AtomicBool,
+    /// 더 찾기를 시작하거나 멈출 때마다 하나씩 올린다
+    pub look: AtomicUsize,
     /// 휴지통으로 가지 않는다고 확인된 파일
     pub nobin: Mutex<HashSet<i64>>,
 }
@@ -85,6 +89,10 @@ fn places(app: &AppHandle) -> Vec<Value> {
             add(id, name, p);
         }
     }
+    for p in notes::vaults() {
+        let name = format!("Obsidian {}", scan::joined(&p.file_name().unwrap_or_default().to_string_lossy()));
+        add("ob", &name, p);
+    }
     if std::env::var_os("KEEPSKIP_HOME").is_none() {
         for (name, p) in os::clouds() {
             add("cl", name, p);
@@ -92,6 +100,12 @@ fn places(app: &AppHandle) -> Vec<Value> {
         for (p, name) in os::drives() {
             add("dr", &name, p);
         }
+    }
+    if os::has_notes() {
+        out.push(json!({ "id": "an", "name": "Apple 메모", "path": notes::APPLE, "say": "이 Mac의 메모 앱" }));
+    }
+    if notes::sticky_at().is_some() {
+        out.push(json!({ "id": "an", "name": "스티커 메모", "path": notes::STICKY, "say": "이 PC의 스티커 메모 앱" }));
     }
     out
 }
@@ -148,16 +162,75 @@ fn disconnect(keep: State<Keep>, id: i64) -> Res<()> {
     store::disconnect(&mut keep.db.lock().unwrap(), id).map_err(text)
 }
 
+/// 목록에 없는 폴더 가운데 고른 종류의 파일이 모인 곳을 찾는다
+#[tauri::command]
+async fn look(app: AppHandle, kinds: Vec<String>, tell: Channel<usize>) -> Res<Option<Vec<look::Place>>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let keep = app.state::<Keep>();
+        let me = keep.look.fetch_add(1, Ordering::Relaxed) + 1;
+        let home = std::env::var_os("KEEPSKIP_HOME").map(PathBuf::from).or_else(|| app.path().home_dir().ok()).ok_or("off")?;
+        let mut roots = if std::env::var_os("KEEPSKIP_HOME").is_some() { Vec::new() } else { os::fixed() };
+        let mut open = roots.clone();
+        open.extend(home.parent().map(PathBuf::from));
+        open.push(home.clone());
+        roots.insert(0, home);
+        let mut skip: Vec<PathBuf> = places(&app).iter().filter(|p| p["id"] != "dr").filter_map(|p| p["path"].as_str().map(PathBuf::from)).collect();
+        {
+            let db = keep.db.lock().unwrap();
+            skip.extend(store::sources(&db).map_err(text)?.into_iter().map(|s| PathBuf::from(s.path)));
+            skip.push(root(&app, &db));
+        }
+        let mut last = std::time::Instant::now();
+        Ok(look::look(&roots, &open, &skip, &kinds, os::steam(), &mut |n| {
+            if last.elapsed().as_millis() > 120 {
+                last = std::time::Instant::now();
+                let _ = tell.send(n);
+            }
+            keep.look.load(Ordering::Relaxed) == me
+        }))
+    }).await.map_err(text)?
+}
+
+#[tauri::command]
+fn unlook(keep: State<Keep>) {
+    keep.look.fetch_add(1, Ordering::Relaxed);
+}
+
+/// 메모 하나의 글 전체
+#[tauri::command]
+fn body(keep: State<Keep>, id: i64) -> Res<Option<String>> {
+    store::body(&keep.db.lock().unwrap(), id).map_err(text)
+}
+
+#[tauri::command]
+fn grep(keep: State<Keep>, words: Vec<String>) -> Res<Vec<i64>> {
+    store::grep(&keep.db.lock().unwrap(), &words).map_err(text)
+}
+
+/// 앱에서 재생할 수 없는 동영상과 녹음을 이 컴퓨터가 쓰는 프로그램으로 연다
+#[tauri::command]
+fn open(keep: State<Keep>, id: i64) -> Res<()> {
+    let path = find(&keep, id).filter(|f| !f.cloud).ok_or("gone")?.path;
+    if !path.to_str().and_then(scan::kind).is_some_and(|k| k == "video" || k == "voice") {
+        return Err("kind".into());
+    }
+    if os::open(&path) { Ok(()) } else { Err("busy".into()) }
+}
+
 /// 읽는 것을 멈춘다
 #[tauri::command]
 fn stop(keep: State<Keep>) {
     keep.stop.store(true, Ordering::Relaxed);
 }
 
-/// 폴더 하나를 읽는다. 찾은 개수를 도중에 알려 준다
+/// 폴더 하나를 읽는다. 찾은 개수를 도중에 알려 준다. `quiet`는 사용자가 시키지 않았을 때다
 #[tauri::command]
-async fn read(app: AppHandle, source: i64, tell: Channel<(usize, usize)>) -> Res<Value> {
+async fn read(app: AppHandle, source: i64, quiet: bool, tell: Channel<(usize, usize)>) -> Res<Value> {
     tauri::async_runtime::spawn_blocking(move || {
+        // Apple 메모를 읽으면 메모 앱이 열린다. 시키지 않았는데 열리지 않게, 이미 열려 있을 때만 읽는다
+        if quiet && !os::notes_open() && app.state::<Keep>().db.lock().unwrap().query_row("select path from source where id = ?", [source], |r| r.get::<_, String>(0)).is_ok_and(|p| p == notes::APPLE) {
+            return Ok(json!({ "fresh": 0, "gone": 0 }));
+        }
         let r = store::read(&app.state::<Keep>(), source, &|n, all| {
             let _ = tell.send((n, all));
         })?;
@@ -411,11 +484,11 @@ pub fn run() {
             fs::create_dir_all(&data)?;
             let db = store::open(&data.join("keepskip.db"))?;
             files::recover(&db, &cache)?;
-            app.manage(Keep { db: Mutex::new(db), cache, pool: Pool::new(6), reading: Mutex::new(()), stop: AtomicBool::new(false), nobin: Default::default() });
+            app.manage(Keep { db: Mutex::new(db), cache, pool: Pool::new(6), reading: Mutex::new(()), stop: AtomicBool::new(false), look: Default::default(), nobin: Default::default() });
             window(app)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![boot, items, save, pick, connect, disconnect, sources, read, stop, delete, relocate, unmove, hide, pages, shape, icon])
+        .invoke_handler(tauri::generate_handler![boot, items, save, pick, connect, disconnect, sources, read, stop, delete, relocate, unmove, hide, pages, shape, icon, look, unlook, body, grep, open])
         .run(tauri::generate_context!())
         .expect("앱을 시작하지 못했습니다");
 }

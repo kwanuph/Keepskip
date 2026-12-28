@@ -41,7 +41,7 @@ const thumb = q => { if (!q) return '<span class="th"></span>'; const p = q.ref 
 
 /* ---------- 내용 확인: 녹음 듣기, PDF 넘기기, 동영상 ---------- */
 const front = () => (S.view === 'sort' ? (S.mode === 'one' ? S.p : null) : S.view === 'one' ? S.list[S.i] : null), online = p => p.sp.some(s => !s.c && byItem.size && srcOf(s)?.online);
-const can = p => (!p || !online(p) ? '' : p.kind === 'voice' ? (p.mute ? '' : 'voice') : p.kind === 'video' ? (p.mute ? '' : 'video') : p.shots?.length > 1 ? 'burst' : p.np > 1 ? 'pdf' : '');
+const can = p => (!p ? '' : p.kind === 'memo' ? ((p.more ??= p.long || PAGES.more(p)) ? 'memo' : '') : !online(p) ? '' : p.kind === 'voice' || p.kind === 'video' ? (p.mute ? 'open' : p.kind) : p.shots?.length > 1 ? 'burst' : p.np > 1 ? 'pdf' : '');
 let playing = null;
 function play() { // 맨 앞에 온 동영상은 소리 없이 튼다. 앞에서 물러난 것은 멈춘다
   const q = front(), l = q && (q.ref || q); if (playing && playing !== l) { const p = playing; p.film?.pause(); p.film?.removeAttribute('src'); p.film = null; if (p.ft) E.drop(p.ft); p.ft = null; p.rec?.el.pause(); p.rec = p.vr = p.flip = null; p.pg = 0; p.held = false; playing = null; } if (!l || !online(l)) return; playing = l;
@@ -57,7 +57,7 @@ function listen(p) {
 }
 function leaf(q, d) { const p = q.ref || q, n = p.np, a = p.pg || 0, b = (a + d + n) % n; p.flip = still ? null : { t0: performance.now(), d, vr: p.vr }; p.pg = b; p.vr = b ? { k: 'g' + b, page: b } : null; dirty = 3; }
 function peek(x) { // 항목을 눌렀을 때: 내용이 더 있으면 내용을, 없으면 정보를 연다
-  const q = front(), k = can(q), p = q && (q.ref || q); if (!p) return; if (S.info || !k) return act.info(); if (k === 'burst') return act.shots(); if (k === 'voice') listen(p); else if (k === 'pdf') { const c = x == null ? null : project(q.cur.p), w = c && q.cur.w * c.k; leaf(p, c && x < c.x - w * .2 ? -1 : 1); } else { p.held = !p.held; p.held ? p.film?.pause() : play(); } S.ctlKey = ''; dirty = 3;
+  const q = front(), k = can(q), p = q && (q.ref || q); if (!p) return; if (S.info || !k || k === 'open') return act.info(); if (k === 'burst') return act.shots(); if (k === 'memo') return act.whole(); if (k === 'voice') listen(p); else if (k === 'pdf') { const c = x == null ? null : project(q.cur.p), w = c && q.cur.w * c.k; leaf(p, c && x < c.x - w * .2 ? -1 : 1); } else { p.held = !p.held; p.held ? p.film?.pause() : play(); } S.ctlKey = ''; dirty = 3;
 }
 function heardTo(p, g, ux, uy) { // 들은 만큼 막대를 밝게
   const r = p.rec, t = sharp(p, p.px || 600, null), len = r?.el.duration; if (!r || !t || !(len > 0)) return; const [bw, bh] = p.box, k = g.w / bw, [x, y, w, h] = [92, 56, 284 * clamp(r.el.currentTime / len, 0, 1), 62]; if (w > .5) E.piece(V.add(g.p, V.add(V.mul(ux, (x + w / 2 - bw / 2) * k), V.mul(uy, (bh / 2 - y - h / 2) * k))), ux, uy, w * k, h * k, 0, g.a, 0, [x / bw, y / bh, w / bw, h / bh], g.fog, 0, g.sh ?? 1, t);
@@ -67,7 +67,7 @@ function controls() { // 맨 앞 항목 위에 놓이는 단추
   const q = front(), p = q && (q.ref || q), k = can(p), g = q?.cur, ok = k && !S.burst && g && !q.tw && !camTw && !S.pull && g.a > .9 && !$('.sheet', stage); if (!ok) { if (!ctl.hidden) { ctl.hidden = true; S.ctlKey = ''; } return; }
   const c = project(g.p), w = g.w * c.k, h = g.h * c.k, key = [p.id, k, p.rec?.on, p.held, p.pg || 0, p.shots?.length].join(); if (S.ctlKey !== key) {
     S.ctlKey = key; ctl.dataset.kind = k; const ic = (d, t, i, c = '') => `<button data-do="${d}" class="${c}" aria-label="${t}">${i ? `<svg class="ic"><use href="#${i}"/></svg>` : ''}</button>`;
-    ctl.innerHTML = k === 'voice' ? ic('peek', p.rec?.on ? '일시정지' : '재생', '', 'spot') + (p.rec ? '<span></span>' : '') : k === 'video' ? ic('peek', p.held ? '재생' : '일시정지', p.held ? 'play' : 'pause', 'film') : k === 'burst' ? `<div><button data-do="shots" class="all">연사 ${p.shots.length}장</button></div>` : `<div>${ic('prev', '이전 쪽', 'l')}<b>${(p.pg || 0) + 1} / ${p.np}</b>${ic('next', '다음 쪽', 'r')}</div>`;
+    ctl.innerHTML = k === 'voice' ? ic('peek', p.rec?.on ? '일시정지' : '재생', '', 'spot') + (p.rec ? '<span></span>' : '') : k === 'video' ? ic('peek', p.held ? '재생' : '일시정지', p.held ? 'play' : 'pause', 'film') : k === 'burst' ? `<div><button data-do="shots" class="all">연사 ${p.shots.length}장</button></div>` : k === 'memo' ? '<div><button data-do="whole" class="all">전체 보기</button></div>' : k === 'open' ? '<div><button data-do="open" class="all">다른 앱에서 열기</button></div>' : `<div>${ic('prev', '이전 쪽', 'l')}<b>${(p.pg || 0) + 1} / ${p.np}</b>${ic('next', '다음 쪽', 'r')}</div>`;
   }
   if (k === 'voice' && p.rec) { const t = mmss(p.rec.el.currentTime || 0), e = $('span', ctl); if (e.textContent !== t) e.textContent = t; } ctl.hidden = false; ctl.style.cssText = `left:${(c.x - w / 2).toFixed(1)}px;top:${(c.y - h / 2).toFixed(1)}px;width:${w.toFixed(1)}px;height:${h.toFixed(1)}px;--u:${(w / (p.box?.[0] || 400)).toFixed(4)}px`;
 }

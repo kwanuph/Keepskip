@@ -1,7 +1,7 @@
 //! 정리 기록. 원본에는 아무것도 적지 않고, 이 파일 하나에만 적는다.
 
-use crate::scan::{self, Meta};
-use crate::{Keep, os};
+use crate::scan::{self, Found, Meta, Walk};
+use crate::{Keep, notes, os};
 use rayon::prelude::*;
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const TABLES: &str = "
+pub const TABLES: &str = "
 create table if not exists source (id integer primary key, path text not null unique, name text not null, root integer not null default 0);
 create table if not exists file (
   id integer primary key, source integer not null, path text not null unique, size integer not null, mtime integer not null,
@@ -27,13 +27,29 @@ create table if not exists member (file integer not null, folder integer not nul
 create table if not exists job (id integer primary key, batch integer not null, kind text not null, file integer not null, src text not null, dst text, state text not null, made text, at integer not null);
 create table if not exists setting (key text primary key, value text not null);
 ";
+const MORE: &str = "
+alter table file add column edit integer;
+alter table file add column title text;
+alter table file add column part text;
+alter table file add column rule integer not null default 1;
+create table vault (path text primary key, source integer not null);
+";
+// edit: 메모를 고친 때, title: 파일 이름 대신 보일 제목, part: 한곳에 든 여러 메모 가운데 하나를 가리키는 이름, rule: 이 파일을 읽은 규칙, vault: 저장 위치 안에 있는 Obsidian 보관함
 // twin: 내용이 똑같은 파일의 대표, mate: 함께 다니는 파일(라이브 포토의 동영상, RAW)의 대표, lead: 연사의 대표
 
+/// 파일에서 읽는 내용이 달라지면 올린다. 전에 읽은 파일도 다음에 볼 때 다시 읽는다
+const RULE: i64 = 2;
+
 pub fn open(path: &Path) -> Sql<Connection> {
-    let db = Connection::open(path)?;
+    let mut db = Connection::open(path)?;
     db.pragma_update(None, "journal_mode", "WAL")?;
-    db.execute_batch(TABLES)?;
-    db.pragma_update(None, "user_version", 1)?;
+    let tx = db.transaction()?;
+    tx.execute_batch(TABLES)?;
+    if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 2 {
+        tx.execute_batch(MORE)?;
+        tx.pragma_update(None, "user_version", 2)?;
+    }
+    tx.commit()?;
     Ok(db)
 }
 
@@ -70,8 +86,9 @@ pub fn sources(db: &Connection) -> Sql<Vec<Source>> {
     db.prepare("select id, name, path, root from source order by id")?.query_map([], |r| {
         let path: String = r.get(2)?;
         let p = Path::new(&path);
-        let online = p.is_dir();
-        Ok(Source { id: r.get(0)?, name: r.get(1)?, root: r.get(3)?, online, bin: os::has_bin(p), cloud: cloud_of(p), app: p.join(".obsidian").is_dir().then_some("Obsidian"), path })
+        let app = notes::app_of(&path);
+        let online = if app.is_some() { path == notes::APPLE || notes::sticky_at().is_some() } else { p.is_dir() };
+        Ok(Source { id: r.get(0)?, name: r.get(1)?, root: r.get(3)?, online, bin: app.is_none() && os::has_bin(p), cloud: cloud_of(p), app: app.or_else(|| p.join(".obsidian").is_dir().then_some("Obsidian")), path })
     })?.collect()
 }
 
@@ -82,6 +99,9 @@ struct Spot {
     n: String,
     d: String,
     c: bool,
+    /// 이 메모가 있던 앱. 지워도 그 앱에는 남긴다
+    #[serde(skip_serializing_if = "Option::is_none")]
+    a: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -99,6 +119,15 @@ struct Item {
     sec: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     b: Option<String>,
+    /// 글이 더 있는지. 나머지는 body()로 읽는다
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    l: bool,
+    /// 메모를 고친 때
+    #[serde(skip_serializing_if = "Option::is_none")]
+    e: Option<i64>,
+    /// 화면을 녹화한 동영상인지
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    r: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     lost: bool,
     #[serde(skip_serializing_if = "is0")]
@@ -118,14 +147,24 @@ fn is0(n: &i64) -> bool {
     *n == 0
 }
 
+/// 화면에 미리 보내는 글자 수
+const HEAD: usize = 2000;
+
 /// 화면에 보낼 항목 전체
 pub fn items(db: &Connection) -> Sql<String> {
     let src: HashMap<i64, String> = db.prepare("select id, path from source")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?;
-    let spot = |f: i64, s: i64, path: &str, c: bool| {
-        let p = Path::new(path);
-        let d = p.parent().unwrap_or(p);
-        let d = src.get(&s).and_then(|r| d.strip_prefix(r).ok()).unwrap_or(d);
-        Spot { f, s, n: scan::joined(&p.file_name().unwrap_or_default().to_string_lossy()), d: scan::joined(&d.to_string_lossy()), c }
+    let vaults: Vec<PathBuf> = db.prepare("select path from vault")?.query_map([], |r| Ok(PathBuf::from(r.get::<_, String>(0)?)))?.collect::<Sql<_>>()?;
+    let spot = |f: i64, s: i64, path: String, c: bool, title: Option<String>, part: Option<String>| {
+        let root = src.get(&s).map(String::as_str).unwrap_or("");
+        let from = notes::app_of(root);
+        let whole = part.as_ref().and_then(|k| path.strip_suffix(k.as_str())?.strip_suffix('|')).unwrap_or(&path);
+        let p = Path::new(whole);
+        let a = if from.is_some() { from } else if part.is_some() { Some("Evernote") } else if scan::ext(whole) == "json" { Some("Google Keep") } else if notes::notion(whole) { Some("Notion") } else { vaults.iter().any(|v| p.starts_with(v)).then_some("Obsidian") };
+        // 여러 메모가 든 파일은 폴더처럼 보여 준다
+        let d = if from.is_some() { Path::new("") } else if part.is_some() { p } else { p.parent().unwrap_or(p) };
+        let d = d.strip_prefix(root).unwrap_or(d);
+        let n = title.or_else(|| part.is_some().then(String::new)).unwrap_or_else(|| scan::joined(&p.file_name().unwrap_or_default().to_string_lossy()));
+        Spot { f, s, n, d: scan::joined(&d.to_string_lossy()), c, a }
     };
     let mut fo: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
     for r in db.prepare("select file, folder, seq from member order by file, seq")?.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))? {
@@ -133,19 +172,43 @@ pub fn items(db: &Connection) -> Sql<String> {
         fo.entry(f).or_default().push(m);
     }
     let mut twins: HashMap<i64, Vec<Spot>> = HashMap::new();
-    for r in db.prepare("select twin, id, source, path, cloud from file where twin is not null and lost = 0 order by id")?.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?, r.get(4)?)))? {
-        let (t, f, s, p, c) = r?;
-        twins.entry(t).or_default().push(spot(f, s, &p, c));
+    for r in db.prepare("select twin, id, source, path, cloud, title, part from file where twin is not null and lost = 0 order by id")?.query_map([], |r| Ok((r.get::<_, i64>(0)?, spot(r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))))? {
+        let (t, s) = r?;
+        twins.entry(t).or_default().push(s);
     }
     let mates: HashMap<i64, i64> = db.prepare("select mate, count(*) from file where mate is not null group by mate")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?;
-    let list: Vec<Item> = db.prepare("select id, kind, t, exact, size, w, h, lat, lon, secs, body, lost, lead, bin, later, source, path, cloud from file where twin is null and mate is null and hide = 0 order by id")?.query_map([], |r| {
-        let id: i64 = r.get(0)?;
-        let mut sp = vec![spot(id, r.get(15)?, &r.get::<_, String>(16)?, r.get(17)?)];
+    let list: Vec<Item> = db.prepare("select id, kind, t, exact, size, w, h, lat, lon, secs, body, lost, lead, bin, later, source, path, cloud, title, part, edit from file where twin is null and mate is null and hide = 0 order by id")?.query_map([], |r| {
+        let (id, k, path): (i64, String, String) = (r.get(0)?, r.get(1)?, r.get(16)?);
+        let recorded = k == "video" && scan::recorded(&path);
+        let mut sp = vec![spot(id, r.get(15)?, path, r.get(17)?, r.get(18)?, r.get(19)?)];
         sp.extend(twins.remove(&id).unwrap_or_default());
         let g = r.get::<_, Option<f64>>(7)?.zip(r.get(8)?);
-        Ok(Item { id, k: r.get(1)?, t: r.get(2)?, x: r.get(3)?, z: r.get(4)?, w: r.get(5)?, h: r.get(6)?, g, sec: r.get(9)?, b: r.get(10)?, lost: r.get(11)?, m: mates.get(&id).copied().unwrap_or(0), lead: r.get(12)?, bin: r.get(13)?, later: r.get(14)?, fo: fo.remove(&id).unwrap_or_default(), sp })
+        let mut b: Option<String> = r.get(10)?;
+        let cut = b.as_ref().and_then(|b| b.char_indices().nth(HEAD)).map(|c| c.0);
+        if let (Some(b), Some(n)) = (&mut b, cut) {
+            b.truncate(n);
+        }
+        Ok(Item { id, k, t: r.get(2)?, x: r.get(3)?, z: r.get(4)?, w: r.get(5)?, h: r.get(6)?, g, sec: r.get(9)?, b, l: cut.is_some(), e: r.get(20)?, r: recorded, lost: r.get(11)?, m: mates.get(&id).copied().unwrap_or(0), lead: r.get(12)?, bin: r.get(13)?, later: r.get(14)?, fo: fo.remove(&id).unwrap_or_default(), sp })
     })?.collect::<Sql<_>>()?;
     Ok(serde_json::to_string(&list).unwrap_or("[]".into()))
+}
+
+/// 메모 하나의 글 전체
+pub fn body(db: &Connection, id: i64) -> Sql<Option<String>> {
+    db.query_row("select body from file where id = ?", [id], |r| r.get(0)).optional().map(Option::flatten)
+}
+
+/// 화면에 다 보내지 않은 긴 메모에서 찾는 말이 모두 든 것
+pub fn grep(db: &Connection, words: &[String]) -> Sql<Vec<i64>> {
+    let mut out = Vec::new();
+    for r in db.prepare("select id, body from file where length(body) > ?")?.query_map([HEAD as i64], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))? {
+        let (id, b) = r?;
+        let b = b.to_lowercase();
+        if words.iter().all(|w| b.contains(w)) {
+            out.push(id);
+        }
+    }
+    Ok(out)
 }
 
 pub fn folders(db: &Connection) -> Sql<Vec<(i64, String)>> {
@@ -209,11 +272,19 @@ struct Row {
     mtime: i64,
     cloud: bool,
     lost: bool,
+    part: Option<String>,
+    rule: i64,
 }
 
 pub struct Read {
     pub fresh: usize,
     pub gone: usize,
+}
+
+/// 앱에서 바로 읽은 메모
+fn entries(keep: &Keep, app: &str) -> Result<Vec<Found>, String> {
+    let list = if app == notes::STICKY { notes::sticky(&notes::sticky_at().ok_or("off")?, &keep.cache).ok_or("off")? } else { notes::apple(&os::apple_notes(&keep.stop)?).ok_or("off")? };
+    Ok(list.into_iter().map(|n| Found { path: format!("{app}|{}", n.key), size: n.body.len() as i64, mtime: n.edit, born: n.made, kind: "memo", cloud: false, note: Some(n) }).collect())
 }
 
 /// 고른 폴더 하나를 읽어 새 파일, 바뀐 파일, 사라진 파일을 기록에 맞춘다
@@ -225,19 +296,20 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
         let all: Vec<(i64, String, bool)> = db.prepare("select id, path, root from source").map_err(fail)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(fail)?.collect::<Sql<_>>().map_err(fail)?;
         let (_, root, keepdir) = all.iter().find(|s| s.0 == source).cloned().ok_or("off")?;
         let other: Vec<PathBuf> = all.iter().filter(|s| s.0 != source).map(|s| PathBuf::from(&s.1)).collect();
-        let known: HashMap<String, Row> = db.prepare("select path, id, source, size, mtime, cloud, lost from file").map_err(fail)?
-            .query_map([], |r| Ok((r.get(0)?, Row { id: r.get(1)?, source: r.get(2)?, size: r.get(3)?, mtime: r.get(4)?, cloud: r.get(5)?, lost: r.get(6)? }))).map_err(fail)?.collect::<Sql<_>>().map_err(fail)?;
+        let known: HashMap<String, Row> = db.prepare("select path, id, source, size, mtime, cloud, lost, part, rule from file").map_err(fail)?
+            .query_map([], |r| Ok((r.get(0)?, Row { id: r.get(1)?, source: r.get(2)?, size: r.get(3)?, mtime: r.get(4)?, cloud: r.get(5)?, lost: r.get(6)?, part: r.get(7)?, rule: r.get(8)? }))).map_err(fail)?.collect::<Sql<_>>().map_err(fail)?;
         // 옮겨 담는 폴더에서는 새 파일을 찾지 않는다. 있던 파일이 그대로인지만 본다
         let want: HashSet<String> = if keepdir { HashSet::new() } else { get(&db, "picks").unwrap_or_default().split(' ').map(String::from).collect() };
         (PathBuf::from(root), other, known, want)
     };
-    if !root.is_dir() {
+    let app = root.to_str().filter(|p| notes::app_of(p).is_some());
+    if app.is_none() && !root.is_dir() {
         return Err("off".into());
     }
     keep.stop.store(false, Ordering::Relaxed);
     let stop = || keep.stop.load(Ordering::Relaxed);
     let mut told = 0;
-    let found = scan::walk(&root, &other, &|k| want.contains(k), &mut |n| {
+    let walk = if let Some(a) = app { Walk { files: entries(keep, a)?, ..Default::default() } } else { scan::walk(&root, &other, &|k| want.contains(k), &mut |n| {
         if n >= told + 100 {
             told = n;
             tell(n, 0);
@@ -247,14 +319,28 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
         std::io::ErrorKind::PermissionDenied => "denied",
         std::io::ErrorKind::Interrupted => "stop",
         _ => "off",
-    })?;
+    })? };
 
     let mut seen = HashSet::new();
     let (mut same, mut new) = (Vec::new(), Vec::new());
+    let mut found = walk.files;
+    for p in walk.packs {
+        let head = format!("{}|", p.path);
+        let mine: Vec<_> = known.iter().filter(|(k, _)| k.starts_with(&head)).collect();
+        // 그대로인 파일은 다시 열지 않는다. 온라인 전용이 된 파일은 전에 읽은 것을 그대로 둔다
+        if p.cloud || !mine.is_empty() && mine.iter().all(|(_, r)| r.size == p.size && r.mtime == p.mtime && r.rule == RULE) {
+            for (k, r) in mine {
+                seen.insert(k.clone());
+                same.push((r, false));
+            }
+            continue;
+        }
+        found.extend(notes::enex(Path::new(&p.path)).into_iter().map(|n| Found { path: format!("{head}{}", n.key), size: p.size, mtime: p.mtime, born: p.born, kind: "memo", cloud: false, note: Some(n) }));
+    }
     for f in found {
         seen.insert(f.path.clone());
         match known.get(&f.path) {
-            Some(r) if r.size == f.size && r.mtime == f.mtime && !(r.cloud && !f.cloud) => same.push((r, f)),
+            Some(r) if r.size == f.size && r.mtime == f.mtime && r.rule == RULE && !(r.cloud && !f.cloud) => same.push((r, f.cloud)),
             _ => new.push(f),
         }
     }
@@ -266,10 +352,15 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
         if known.contains_key(&f.path) {
             return true;
         }
-        let Some(i) = gone.iter().position(|(p, r)| r.size == f.size && r.mtime == f.mtime && scan::ext(p) == scan::ext(&f.path)) else { return true };
+        let part = f.note.as_ref().map(|n| &n.key);
+        let Some(i) = gone.iter().position(|(p, r)| r.size == f.size && r.mtime == f.mtime && r.part.as_ref() == part && (part.is_some() || scan::ext(p) == scan::ext(&f.path))) else { return true };
         moved.push((gone.swap_remove(i).1.id, f.path.clone()));
         false
     });
+
+    // 이름이 바뀐 스크린샷을 가려낸 뒤, 고르지 않은 종류는 뺀다
+    new.par_iter_mut().filter(|f| f.kind == "photo" && !f.cloud && scan::ext(&f.path) == "png").for_each(|f| if scan::screen(&f.path) { f.kind = "shot" });
+    new.retain(|f| !matches!(f.kind, "photo" | "shot") || want.contains(f.kind) || known.contains_key(&f.path));
 
     let (all, n) = (new.len(), AtomicUsize::new(0));
     let metas: Vec<Meta> = new.par_iter().map(|f| {
@@ -290,20 +381,31 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
     let mut db = keep.db.lock().unwrap();
     let mut write = || -> Sql<Read> {
         let tx = db.transaction()?;
-        for (r, f) in &same {
-            if r.source != source || r.lost || r.cloud != f.cloud {
-                tx.execute("update file set source = ?, lost = 0, cloud = ? where id = ?", params![source, f.cloud, r.id])?;
+        for (r, cloud) in &same {
+            if r.source != source || r.lost || r.cloud != *cloud {
+                tx.execute("update file set source = ?, lost = 0, cloud = ? where id = ?", params![source, cloud, r.id])?;
             }
         }
         for (id, path) in &moved {
             tx.execute("update file set path = ?, source = ?, lost = 0 where id = ?", params![path, source, id])?;
         }
-        let mut ids = Vec::new();
+        tx.execute("delete from vault where source = ?", [source])?;
+        for v in &walk.vaults {
+            tx.execute("insert or replace into vault values (?, ?)", params![v.to_string_lossy(), source])?;
+        }
+        let (mut ids, mut fresh) = (Vec::new(), 0);
         for (f, m) in new.iter().zip(&metas) {
+            if m.skip {
+                if let Some(r) = known.get(&f.path) {
+                    remove(&tx, r.id)?;
+                }
+                continue;
+            }
+            fresh += 1;
             let id: i64 = tx.query_row(
-                "insert into file (source, path, size, mtime, kind, t, exact, w, h, lat, lon, secs, body, cloud) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                 on conflict (path) do update set source = excluded.source, size = excluded.size, mtime = excluded.mtime, kind = excluded.kind, t = excluded.t, exact = excluded.exact, w = excluded.w, h = excluded.h, lat = excluded.lat, lon = excluded.lon, secs = excluded.secs, body = excluded.body, cloud = excluded.cloud, hash = null, lost = 0, twin = null returning id",
-                params![source, f.path, f.size, f.mtime, f.kind, m.t, m.exact, m.w, m.h, m.lat, m.lon, m.secs, m.body, f.cloud], |r| r.get(0))?;
+                "insert into file (source, path, size, mtime, kind, t, exact, w, h, lat, lon, secs, body, cloud, edit, title, part, rule) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 on conflict (path) do update set source = excluded.source, size = excluded.size, mtime = excluded.mtime, kind = excluded.kind, t = excluded.t, exact = excluded.exact, w = excluded.w, h = excluded.h, lat = excluded.lat, lon = excluded.lon, secs = excluded.secs, body = excluded.body, cloud = excluded.cloud, edit = excluded.edit, title = excluded.title, part = excluded.part, rule = excluded.rule, hash = null, lost = 0, twin = null returning id",
+                params![source, f.path, f.size, f.mtime, f.kind, m.t, m.exact, m.w, m.h, m.lat, m.lon, m.secs, m.body, f.cloud, m.edit, m.title, f.note.as_ref().map(|n| &n.key), RULE], |r| r.get(0))?;
             if !known.contains_key(&f.path) {
                 ids.push(id);
             }
@@ -321,7 +423,7 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
         }
         pair(&tx, &ids)?;
         tx.commit()?;
-        Ok(Read { fresh: new.len(), gone: lost })
+        Ok(Read { fresh, gone: lost })
     };
     let out = write().map_err(fail)?;
     drop(db);
@@ -366,6 +468,7 @@ pub fn disconnect(db: &mut Connection, source: i64) -> Sql<()> {
     for id in ids {
         remove(&tx, id)?;
     }
+    tx.execute("delete from vault where source = ?", [source])?;
     tx.execute("delete from source where id = ?", [source])?;
     tx.commit()
 }
@@ -429,7 +532,7 @@ fn pair(db: &Connection, ids: &[i64]) -> Sql<()> {
 fn twins(keep: &Keep) -> Sql<()> {
     let todo: Vec<(i64, String)> = {
         let db = keep.db.lock().unwrap();
-        db.prepare("select id, path from file where hash is null and cloud = 0 and lost = 0 and hide = 0 and mate is null and size in (select size from file where cloud = 0 and lost = 0 and hide = 0 and mate is null group by size having count(*) > 1)")?
+        db.prepare("select id, path from file where hash is null and cloud = 0 and lost = 0 and hide = 0 and mate is null and part is null and size in (select size from file where cloud = 0 and lost = 0 and hide = 0 and mate is null and part is null group by size having count(*) > 1)")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?
     };
     let sums: Vec<(i64, String)> = todo.par_iter().filter_map(|(id, p)| Some((*id, sum(Path::new(p))?))).collect();
