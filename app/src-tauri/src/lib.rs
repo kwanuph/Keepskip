@@ -401,11 +401,28 @@ fn own() -> Option<PathBuf> {
     std::env::var_os("KEEPSKIP_DATA").map(PathBuf::from)
 }
 
+/// 화면 기록을 둘 폴더. 앞에 켰던 앱의 WebView2는 창을 닫은 뒤에도 잠깐 남고, 그때 같은 폴더로 켜면 창이 10초 넘게 빈 채로 있기도 한다. 세 폴더를 돌아가며 쓰고 쓰는 중인 것은 건너뛴다
+#[cfg(windows)]
+fn turn(dir: &Path, last: usize) -> (usize, PathBuf) {
+    let at = |n: usize| if n == 0 { dir.to_path_buf() } else { dir.join(n.to_string()) };
+    let n = (1..=3).map(|k| (last + k) % 3).find(|&n| !busy(&at(n))).unwrap_or((last + 1) % 3);
+    (n, at(n))
+}
+
+/// WebView2는 폴더를 쓰는 동안 lockfile을 혼자 열어 둔다
+#[cfg(windows)]
+fn busy(dir: &Path) -> bool {
+    let lock = dir.join("EBWebView").join("lockfile");
+    lock.exists() && fs::OpenOptions::new().write(true).open(lock).is_err()
+}
+
 fn window(app: &tauri::App) -> tauri::Result<()> {
     let keep = app.state::<Keep>();
     let last: Option<(f64, f64, bool)> = store::get(&keep.db.lock().unwrap(), "window").and_then(|s| serde_json::from_str(&s).ok());
     let (w, h, max) = last.unwrap_or((1320., 860., false));
     let felt = store::get(&keep.db.lock().unwrap(), "icon").filter(|n| n != "acrylic");
+    #[cfg(windows)]
+    let (web, next) = (store::get(&keep.db.lock().unwrap(), "web").and_then(|n| n.parse().ok()).unwrap_or(2), std::cell::Cell::new(0));
     let make = || {
         let mut win = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
             .title("Keepskip")
@@ -414,12 +431,12 @@ fn window(app: &tauri::App) -> tauri::Result<()> {
             .maximized(max)
             .background_color(tauri::window::Color(244, 244, 245, 255))
             .disable_drag_drop_handler();
-        if let Some(d) = own() {
-            win = win.data_directory(d.join("web"));
-        }
         #[cfg(windows)]
         {
-            win = win.decorations(false).shadow(true);
+            let dir = match own() { Some(d) => d.join("web"), None => app.path().app_local_data_dir()? };
+            let (n, dir) = turn(&dir, web);
+            next.set(n);
+            win = win.data_directory(dir).decorations(false).shadow(true);
         }
         win.build()
     };
@@ -433,6 +450,8 @@ fn window(app: &tauri::App) -> tauri::Result<()> {
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
     };
+    #[cfg(windows)]
+    let _ = store::set(&keep.db.lock().unwrap(), "web", &next.get().to_string());
     if last.is_none() {
         let _ = win.center();
     }
@@ -536,4 +555,27 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![boot, items, save, pick, connect, disconnect, sources, read, stop, delete, relocate, unmove, hide, pages, shape, icon, look, unlook, body, grep, open, #[cfg(windows)] chrome, #[cfg(windows)] cover])
         .run(tauri::generate_context!())
         .expect("앱을 시작하지 못했습니다");
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::os::windows::fs::OpenOptionsExt;
+
+    #[test]
+    fn turns_past_busy_folders() {
+        let dir = std::env::temp_dir().join(format!("keepskip-turn-{}", std::process::id()));
+        let hold = |d: PathBuf| {
+            fs::create_dir_all(d.join("EBWebView")).unwrap();
+            fs::OpenOptions::new().write(true).create(true).truncate(true).share_mode(1).open(d.join("EBWebView").join("lockfile")).unwrap()
+        };
+        assert_eq!(turn(&dir, 2), (0, dir.clone()));
+        let first = hold(dir.join("1"));
+        assert_eq!(turn(&dir, 0).0, 2);
+        let both = hold(dir.join("2"));
+        assert_eq!(turn(&dir, 0).0, 0);
+        drop((first, both)); // 앱이 갑자기 꺼져 lockfile만 남은 폴더는 쓸 수 있다
+        assert_eq!(turn(&dir, 0).0, 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
