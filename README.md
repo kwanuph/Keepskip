@@ -43,7 +43,9 @@ There's no Mac download yet.
 | **Skip** | <kbd>→</kbd> | Sends it to the back of the line |
 | **Add** | <kbd>Enter</kbd> | Puts it in the suggested folder. You can also drag it onto any other folder |
 | **Delete** | <kbd>Delete</kbd> | Marks it for deletion. You go over the list once more before anything is removed |
-| **Undo** | <kbd>Ctrl</kbd> <kbd>Z</kbd> | Takes back the last step |
+| **Undo** | <kbd>Ctrl</kbd> <kbd>Z</kbd> | Takes back the last step, from any screen |
+
+To work through one part of your computer at a time, click **Folders to sort** and choose the folders you want. The folder each file is in is shown at the top while you sort, and clicking it opens that folder.
 
 You can drag files instead of using the keyboard, change the keys in Settings, or sort in batches: by event, or by file type. Folder suggestions come from the date, the place and the folder a file was in.
 
@@ -73,6 +75,8 @@ You can drag files instead of using the keyboard, change the keys in Settings, o
 ## What happens to your files
 
 Sorting leaves the originals where they are. Folders exist only inside Keepskip, so one photo can be in several of them without being copied.
+
+Images and other files that belong to programs, development projects and saved web pages are left out, and Keepskip won't delete or move them. You can see which folders were left out, and why, at the bottom of the **Folders to sort** list.
 
 Deleted files go to the Recycle Bin, or to the Trash on a Mac. If a drive has neither, Keepskip warns you before the files are gone for good.
 

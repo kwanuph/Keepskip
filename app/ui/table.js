@@ -100,7 +100,7 @@ function pack(list, w, h, gap, cap) { // Split into rows of similar length at th
   for (let k = 1; k <= Math.min(n, most1 || 12); k++) for (const c of most1 ? cuts(0, k) : even(k)) { const rh = Math.min(cap, (h - (k - 1) * gap) / k, ...c.map((e, i) => (w - (e - (c[i - 1] || 0) - 1) * gap) / sum(c[i - 1] || 0, e))), l = c.map((e, i) => sum(c[i - 1] || 0, e)), v = rh * (1 - .12 * (Math.max(...l) - Math.min(...l)) / Math.max(...l)); if (!best || v > best.v) best = { v, c, rh }; }
   const { c, rh } = best; let y = (h - c.length * (rh + gap) + gap) / 2, a = 0; return c.flatMap(e => { const row = list.slice(a, e); let x = (w - row.reduce((q, p) => q + p.asp * rh + gap, -gap)) / 2; a = e; const o = row.map(p => { const b = [x + p.asp * rh / 2, y + rh / 2, p.asp * rh, rh]; x += p.asp * rh + gap; return b; }); y += rh + gap; return o; });
 }
-let set1 = [], sides = [], wallKey = '';
+const BAND = 600; let set1 = [], sides = [], wallKey = '', bands = [], tall1 = 0; // bands: the wall cut into strips, so scrolling only looks at the items nearby
 function place() { // Order (oi) and spread position (bx) of the items in front
   rail(); set1.forEach(p => { p.oi = null; p.bx = null; }); set1 = []; const put = (p, oi, bx) => { p.oi = oi; p.bx = bx; set1.push(p); }, sort = S.view === 'sort';
   if (S.burst) { const a = area(), L = [...S.burst.shots].sort((a, b) => a.t - b.t || a.id - b.id), c = pack(L, a.x1 - a.x0, Math.max(80, a.y1 - a.y0), 16, 300); L.forEach((p, i) => put(p, null, c[i])); if (S.view !== 'one') return; }
@@ -110,8 +110,8 @@ function place() { // Order (oi) and spread position (bx) of the items in front
     for (let i = 0; i < Math.min(4, S.q.length); i++) put(S.q[i], i, null); return;
   }
   const a = area(), w = a.x1 - a.x0; if (S.mode === 'set') { const c = S.cur, h = Math.max(80, a.y1 - a.y0), key = `${w}/${h}`; if (c) { if (c.key !== key) { c.key = key; c.at = pack(c.m, w, h, 26, 300); } c.m.forEach((p, i) => put(p, null, c.at[i])); } return; }
-  const key = `${S.wallV}/${w}`, L = S.wall; if (key !== wallKey) { wallKey = key; S.wallY = wallUp(L, w); } S.wmax = Math.max(0, S.wallY - (a.y1 - 20 - a.y0)); S.wy = clamp(S.wy, 0, S.wmax);
-  const y0 = S.wy - a.y0 - 260, y1 = S.wy + H; for (const p of L) if (p.wx[1] > y0 && p.wx[1] - p.wx[3] < y1) put(p, null, p.wx);
+  const key = `${S.wallV}/${w}`, L = S.wall; if (key !== wallKey) { wallKey = key; S.wallY = wallUp(L, w); bands = []; tall1 = 0; for (const p of L) { (bands[p.wx[1] / BAND | 0] ??= []).push(p); tall1 = Math.max(tall1, p.wx[3]); } } S.wmax = Math.max(0, S.wallY - (a.y1 - 20 - a.y0)); S.wy = clamp(S.wy, 0, S.wmax);
+  const y0 = S.wy - a.y0 - 260, y1 = S.wy + H; for (let i = Math.max(0, y0 / BAND | 0), n = Math.min(bands.length - 1, (y1 + tall1) / BAND | 0); i <= n; i++) for (const p of bands[i] || []) if (p.wx[1] > y0 && p.wx[1] - p.wx[3] < y1) put(p, null, p.wx);
 }
 function wallUp(L, w) { // Everything spread out by type
   const gap = 18; let y = 6;
