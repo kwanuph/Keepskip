@@ -6,9 +6,10 @@ use image::{RgbImage, RgbaImage};
 use objc2::rc::Retained;
 use objc2::{AnyThread, MainThreadMarker};
 use objc2_app_kit::{NSApplication, NSImage};
-use objc2_core_foundation::{CFURL, CGAffineTransform, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFString, CFType, CFURL, CGAffineTransform, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGPDFBox, CGPDFDocument, CGPDFPage, kCGColorSpaceSRGB};
 use objc2_foundation::{NSData, NSError, NSFileManager, NSString, NSURL, NSUserDefaults};
+use objc2_image_io::{CGImageSource, kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform, kCGImageSourceThumbnailMaxPixelSize};
 use objc2_quick_look_thumbnailing::{QLThumbnailGenerationRequest, QLThumbnailGenerationRequestRepresentationTypes, QLThumbnailGenerator, QLThumbnailRepresentation};
 use std::ffi::{CString, c_void};
 use std::fs::{self, File, Metadata};
@@ -64,25 +65,42 @@ fn paint(w: usize, h: usize, draw: impl FnOnce(&CGContext)) -> Option<RgbImage> 
     Some(image::DynamicImage::ImageRgba8(RgbaImage::from_raw(w as u32, h as u32, b)?).into_rgb8())
 }
 
-/// The same thumbnail Finder shows. Works for HEIC and video.
+fn copy(i: &CGImage) -> Option<RgbImage> {
+    let (w, h) = (CGImage::width(Some(i)), CGImage::height(Some(i)));
+    paint(w, h, |c| CGContext::draw_image(Some(c), CGRect::new(CGPoint::ZERO, CGSize::new(w as f64, h as f64)), Some(i)))
+}
+
+/// The same thumbnail Finder shows. Works for HEIC and video. If Finder's service doesn't answer, pictures are read directly.
 pub fn thumb(path: &Path, size: u32) -> Result<RgbImage, Miss> {
     if !local(path) {
         return Err(Miss::Never);
     }
+    finder(path, size).or_else(|| still(path, size)).ok_or(Miss::Never)
+}
+
+/// Reads a picture without Finder's service
+pub fn still(path: &Path, size: u32) -> Option<RgbImage> {
+    let src = unsafe { CGImageSource::with_url(&*CFURL::from_file_path(path)?, None) }?;
+    let (yes, max) = (CFBoolean::new(true), CFNumber::new_i32(size as i32));
+    let keys: [&CFString; 3] = unsafe { [kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform, kCGImageSourceThumbnailMaxPixelSize] };
+    let with: [&CFType; 3] = [yes, yes, &max];
+    let ask = CFDictionary::from_slices(&keys, &with);
+    copy(&*unsafe { src.thumbnail_at_index(src.primary_image_index(), Some(ask.as_opaque())) }?)
+}
+
+fn finder(path: &Path, size: u32) -> Option<RgbImage> {
     let (tx, rx) = mpsc::channel();
     let done = RcBlock::new(move |r: *mut QLThumbnailRepresentation, _: *mut NSError| {
-        let img = unsafe { r.as_ref() }.and_then(|r| {
+        let _ = tx.send(unsafe { r.as_ref() }.and_then(|r| {
             let i = unsafe { r.CGImage() };
-            let (w, h) = (CGImage::width(Some(&i)), CGImage::height(Some(&i)));
-            paint(w, h, |c| CGContext::draw_image(Some(c), CGRect::new(CGPoint::ZERO, CGSize::new(w as f64, h as f64)), Some(&i)))
-        });
-        let _ = tx.send(img);
+            copy(&i)
+        }));
     });
     unsafe {
-        let ask = QLThumbnailGenerationRequest::initWithFileAtURL_size_scale_representationTypes(QLThumbnailGenerationRequest::alloc(), &*url(path).ok_or(Miss::Never)?, CGSize::new(size as f64, size as f64), 1.0, QLThumbnailGenerationRequestRepresentationTypes::Thumbnail);
+        let ask = QLThumbnailGenerationRequest::initWithFileAtURL_size_scale_representationTypes(QLThumbnailGenerationRequest::alloc(), &*url(path)?, CGSize::new(size as f64, size as f64), 1.0, QLThumbnailGenerationRequestRepresentationTypes::Thumbnail);
         QLThumbnailGenerator::sharedGenerator().generateBestRepresentationForRequest_completionHandler(&ask, &done);
     }
-    rx.recv_timeout(Duration::from_secs(20)).ok().flatten().ok_or(Miss::Never)
+    rx.recv_timeout(Duration::from_secs(20)).ok().flatten()
 }
 
 fn pdf(path: &Path) -> Option<objc2_core_foundation::CFRetained<CGPDFDocument>> {

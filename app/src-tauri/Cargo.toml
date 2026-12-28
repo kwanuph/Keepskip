@@ -1,6 +1,6 @@
 [package]
 name = "keepskip"
-version = "0.1.1"
+version = "0.1.2"
 description = "Sort the photos, videos, notes and other files scattered around your computer, one at a time"
 repository = "https://github.com/kwanuph/Keepskip"
 license = "MPL-2.0"
@@ -39,8 +39,9 @@ libc = "0.2"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSData", "NSDictionary", "NSError", "NSFileManager", "NSString", "NSURL", "NSUserDefaults"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "CFString", "CFURL"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "CFDictionary", "CFNumber", "CFString", "CFURL"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGAffineTransform", "CGColorSpace", "CGContext", "CGImage", "CGPDFDocument", "CGPDFPage", "CGBitmapContext"] }
+objc2-image-io = { version = "0.3", default-features = false, features = ["std", "CGImageSource", "objc2-core-graphics"] }
 objc2-quick-look-thumbnailing = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-core-graphics", "QLThumbnailGenerationRequest", "QLThumbnailGenerator", "QLThumbnailRepresentation"] }
 block2 = "0.6"
 

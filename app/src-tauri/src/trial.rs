@@ -284,10 +284,12 @@ mod mac {
         sh("sips", &["-s", "format", "heic", at("a.jpg").to_str().unwrap(), "--out", at("b.heic").to_str().unwrap()]);
         sh("sips", &["-s", "format", "pdf", at("a.jpg").to_str().unwrap(), "--out", at("c.pdf").to_str().unwrap()]);
         for n in ["a.jpg", "b.heic"] {
-            let i = os::thumb(&at(n), 320).unwrap_or_else(|_| panic!("no thumbnail for {n}"));
-            assert_eq!(i.dimensions(), (320, 240), "{n}");
-            let p = i.get_pixel(160, 10); // Not upside down, and the colors aren't swapped
-            assert!(p[0].abs_diff(90) < 25 && p[1].abs_diff(100) < 25 && p[2] < 40, "{n} {p:?}");
+            for i in [os::thumb(&at(n), 320).ok(), os::still(&at(n), 320)] {
+                let i = i.unwrap_or_else(|| panic!("no thumbnail for {n}"));
+                assert_eq!(i.dimensions(), (320, 240), "{n}");
+                let p = i.get_pixel(160, 10); // Not upside down, and the colors aren't swapped
+                assert!(p[0].abs_diff(90) < 25 && p[1].abs_diff(100) < 25 && p[2] < 40, "{n} {p:?}");
+            }
         }
         assert_eq!(os::pages(&at("c.pdf")), Some(1));
         let i = os::page(&at("c.pdf"), 0, 800).unwrap();
