@@ -66,7 +66,7 @@ function flush() {
   if (!L.length && !add.length && !drop.length && !Object.keys(set).length) return saving;
   add.forEach(g => saved.add(g.id)); drop.forEach(id => saved.delete(id));
   const change = { add: add.map(g => [g.id, g.name]), drop, set, items: L.map(p => ({ id: p.id, bin: p.bin, later: p.skip, lead: (p.lead || p.from)?.id ?? null, fo: p.g ? [[p.g, p.seq], ...(p.refs || []).map(q => [q.g, q.seq])] : [] })) };
-  return saving = saving.then(() => call('save', { change })).catch(e => { console.error('기록하지 못했습니다', e); toast('정리한 내용을 기록하지 못했습니다', true); });
+  return saving = saving.then(() => call('save', { change })).catch(e => { console.error('기록하지 못했습니다', e); toast('정리한 내용을 저장하지 못했습니다', true); });
 }
 const KEPT = ['g', 'seq', 'refs', 'bin', 'skip', 'lead', 'from', 'shots'];
 function snap(L) { // 바뀔 항목의 상태를 적어 두었다가 되돌린다
