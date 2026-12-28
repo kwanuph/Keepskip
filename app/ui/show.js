@@ -126,7 +126,7 @@ function names() { // Names under the first-run slabs
   fronts(); for (const m of flags) {
     const e = m.el, al = m.la * soft(.55, 1, m.la), vis = al > .02; if (vis !== m.vis) { m.vis = vis; e.style.visibility = vis ? 'visible' : 'hidden'; } if (!vis) { m.tb = null; continue; }
     const on = S.pk.has(m.id), c = 'tag pk' + (on ? ' on' : ''), h = `<svg class="ck"><use href="#ck"/></svg>${KIND[m.id]}${S.open && read1().has(m.id) ? `<i>${num1(S.kc?.[m.id] || 0)}</i>` : ''}`; if (m.on1 !== on) { m.on1 = on; e.classList.add('tag', 'pk'); e.classList.toggle('on', on); e.setAttribute('aria-pressed', on); } if (!e.dew) DROPS.add(e); if (m.th !== h) { e.innerHTML = m.th = h; m.tw2 = 0; } m.tw2 ||= e.offsetWidth;
-    m.tb = [m.px - m.tw2 / 2, m.py + m.pk1 * 262, m.tw2, 48]; e.style.transform = `translate(${m.tb[0].toFixed(1)}px,${m.tb[1].toFixed(1)}px)`; e.style.opacity = al.toFixed(2);
+    m.tb = [m.px - m.tw2 / 2, m.py + m.pk1 * 262, m.tw2, 48]; e.style.transform = `translate(${Math.round(m.tb[0] * dpr) / dpr}px,${Math.round(m.tb[1] * dpr) / dpr}px)`; e.style.opacity = al.toFixed(2);
   }
   days();
 }
