@@ -22,6 +22,12 @@
 
 Keepskip looks through the folders you pick and lays everything out on one desk. You decide what happens to each file: put it in a folder, set it aside for a minute, skip it, or delete it. Nothing on your disk changes until you say so.
 
+## Download
+
+Get the installer for Windows 11 from the [latest release](https://github.com/kwanuph/Keepskip/releases/latest). It isn't code-signed yet, so Windows may show a "Windows protected your PC" message. Click **More info**, then **Run anyway**.
+
+There's no Mac download yet.
+
 ## Sorting
 
 <p>
@@ -89,13 +95,9 @@ It works with any folder or drive, including the OneDrive, iCloud, Dropbox and G
 
 The app itself speaks English, Korean, Japanese, Chinese (Simplified and Traditional), Spanish, French and German.
 
-## Status
-
-There's no release to download yet, so for now you need to build it yourself. Most testing happens on Windows 11. The Mac version needs macOS 12.3 or later and has been tested far less.
-
 ## Building from source
 
-You need [Node.js](https://nodejs.org) 22, [Rust](https://rustup.rs) 1.89 or later, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
+You need [Node.js](https://nodejs.org) 22, [Rust](https://rustup.rs) 1.89 or later, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. Building on a Mac needs macOS 12.3 or later, and the Mac version is still unfinished.
 
 ```sh
 git clone https://github.com/kwanuph/Keepskip.git
