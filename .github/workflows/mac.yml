@@ -50,7 +50,7 @@ jobs:
           KEEPSKIP_HOME="$h" KEEPSKIP_DATA="$RUNNER_TEMP/data" src-tauri/target/universal-apple-darwin/release/bundle/macos/Keepskip.app/Contents/MacOS/keepskip > "$s/log.txt" 2>&1 &
           pid=$!; sleep 8
           find "$h" -type f | sort > "$RUNNER_TEMP/before"
-          osascript -l JavaScript ../.github/look.js $pid "$s" 다음 '사진 폴더' 다운로드 불러오기 '정리 시작' 지우기 key:z 지우기 지우기 추가 닫기 '지울 항목' '개 지우기' 'last:개 지우기' || screencapture -x "$s/x.png"
+          osascript -l JavaScript ../.github/look.js $pid "$s" 다음 불러오기 '정리 시작' 지우기 key:z 지우기 지우기 추가 닫기 '지울 항목' '개 지우기' 'last:개 지우기' || screencapture -x "$s/x.png"
           find "$h" -type f | sort > "$RUNNER_TEMP/after"; echo "없어진 파일"; diff "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" || true
           kill -0 $pid && echo "앱이 켜져 있음"; cat "$s/log.txt"; kill $pid
       - name: 메모 앱에 샘플 메모를 만들고 앱에서 읽기
@@ -58,12 +58,11 @@ jobs:
         timeout-minutes: 6
         run: |
           s="$RUNNER_TEMP/look"; h="$RUNNER_TEMP/home2"; mkdir -p "$s/notes" "$RUNNER_TEMP/data2" "$h/Documents"
-          (osascript -e 'tell application "Notes" to make new note with properties {body:"<div>통영</div><div>케이블카 아홉 시</div>"}' || true) & made=$!
-          for i in $(seq 30); do kill -0 $made 2>/dev/null || break; sleep 1; done; screencapture -x "$s/notes/made.png"; kill $made 2>/dev/null && echo "메모를 만들지 못함"
+          osascript -e 'tell application "Notes" to make new note with properties {body:"<div>통영</div><div>케이블카 아홉 시</div>"}' &
+          open -n --env KEEPSKIP_HOME="$h" --env KEEPSKIP_DATA="$RUNNER_TEMP/data2" --stderr "$s/notes/log.txt" src-tauri/target/universal-apple-darwin/release/bundle/macos/Keepskip.app
+          sleep 8; pid=$(pgrep -nx keepskip)
+          osascript -l JavaScript ../.github/look.js $pid "$s/notes" 'ask:^(OK|Allow|허용|확인)$' 메모 다음 불러오기 'ask:^(OK|Allow|허용|확인)$' '정리 시작' 지우기 닫기 '지울 항목' '개 지우기' 'last:개 지우기' || screencapture -x "$s/notes/end.png"
           (cd src-tauri && perl -e 'alarm 60; exec @ARGV' cargo test --lib apple_notes -- --ignored --nocapture) || echo "시험 프로그램에서는 읽지 못함"
-          KEEPSKIP_HOME="$h" KEEPSKIP_DATA="$RUNNER_TEMP/data2" src-tauri/target/universal-apple-darwin/release/bundle/macos/Keepskip.app/Contents/MacOS/keepskip > "$s/notes/log.txt" 2>&1 &
-          pid=$!; sleep 7
-          osascript -l JavaScript ../.github/look.js $pid "$s/notes" 메모 다음 불러오기 'ask:^(OK|Allow|허용|확인)$' '정리 시작' || screencapture -x "$s/notes/end.png"
           cat "$s/notes/log.txt"; kill $pid
       - uses: actions/upload-artifact@v4
         if: always()
