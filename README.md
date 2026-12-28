@@ -2,30 +2,34 @@
   <img src=".github/images/logo.png" width="168" alt="The Keepskip logo: a stack of three acrylic picture cards with two round eyes">
 </p>
 
-<h1 align="center">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/images/wordmark-dark.svg">
     <img src=".github/images/wordmark.svg" height="44" alt="Keepskip">
   </picture>
-</h1>
+</p>
 
 <p align="center">
   Go through the photos, videos, screenshots and notes piled up on your computer, one at a time.
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/images/home-dark.webp">
-  <img src=".github/images/home.webp" alt="The home screen, with unsorted files scattered across a desk above a row of colored folders">
-</picture>
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/home-dark.webp">
+    <img src=".github/images/home.webp" alt="The home screen, with unsorted files scattered across a desk above a row of colored folders">
+  </picture>
+</p>
 
 Keepskip looks through the folders you pick and lays everything out on one desk. You decide what happens to each file: put it in a folder, set it aside for a minute, skip it, or delete it. Nothing on your disk changes until you say so.
 
 ## Sorting
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/images/sort-dark.webp">
-  <img src=".github/images/sort.webp" alt="A photo of a lake in the middle of the screen, with files kept on the left and folders along the bottom">
-</picture>
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/sort-dark.webp">
+    <img src=".github/images/sort.webp" alt="A photo of a lake in the middle of the screen, with files kept on the left and folders along the bottom">
+  </picture>
+</p>
 
 | | Key | What it does |
 | :-- | :-- | :-- |
@@ -41,8 +45,18 @@ You can drag files instead of using the keyboard, change the keys in Settings, o
 
 <table>
   <tr>
-    <td width="50%"><img src=".github/images/view.webp" alt="A photo opened large, with zoom controls below it"></td>
-    <td width="50%"><img src=".github/images/video.webp" alt="A video playing in dark mode, with the playback speed menu open"></td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset=".github/images/view-dark.webp">
+        <img src=".github/images/view.webp" alt="A photo opened large, with zoom controls below it">
+      </picture>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset=".github/images/video-dark.webp">
+        <img src=".github/images/video.webp" alt="A video playing, with the playback speed menu open">
+      </picture>
+    </td>
   </tr>
   <tr>
     <td>Zoom in on photos and page through PDFs.</td>

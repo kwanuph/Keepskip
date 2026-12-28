@@ -1,0 +1,2 @@
+# GitHub takes the long lines in the interface code for generated files
+app/ui/*.js linguist-generated=false
