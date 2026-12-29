@@ -1,0 +1,76 @@
+# Tests and builds the Windows installer on a GitHub machine, then installs, opens and removes it. Runs only when started by hand.
+name: windows
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency: windows
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup update stable --no-self-update
+      - run: npm ci
+      - run: node ui/build.mjs
+      - name: Test with sample files
+        run: cargo test --lib
+        working-directory: app/src-tauri
+      - run: npx tauri build
+      - name: Check the version details
+        run: |
+          $want = (Get-Content package.json | ConvertFrom-Json).version
+          foreach ($f in 'src-tauri/target/release/keepskip.exe', (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe)) {
+            $v = (Get-Item $f).VersionInfo; "$f $($v.ProductName) $($v.ProductVersion)"
+            if ($v.ProductName -ne 'Keepskip' -or $v.ProductVersion -ne $want) { throw "Expected Keepskip $want" }
+          }
+          Get-FileHash src-tauri/target/release/bundle/nsis/*-setup.exe | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Keepskip-windows
+          path: app/src-tauri/target/release/bundle/nsis/*-setup.exe
+          retention-days: 7
+      - name: Install over the latest release, open it and remove it
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $look = "$env:RUNNER_TEMP/look"; $sample = "$env:RUNNER_TEMP/home"; New-Item -ItemType Directory -Force $look, "$sample/Pictures/Summer", "$sample/Documents" | Out-Null
+          Copy-Item ui/load/*.webp "$sample/Pictures/Summer"; 'Milk, eggs, bread' | Out-File "$sample/Documents/Groceries.txt"; $env:KEEPSKIP_HOME = $sample
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Save-Screen($name) { $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$look/$name.png") }
+          function Get-Entry { Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Keepskip' }
+          function Install-App($file) {
+            $p = Start-Process $file /S -Wait -PassThru; if ($p.ExitCode) { throw "$file ended with $($p.ExitCode)" }
+            $e = Get-Entry; if (-not $e) { throw 'It is not in the list of installed apps' }
+            "Installed $($e.DisplayVersion) in $($e.InstallLocation)"
+          }
+          function Open-App($name) {
+            $p = Start-Process (Join-Path (Get-Entry).InstallLocation.Trim('"') keepskip.exe) -PassThru; Start-Sleep 15
+            if ($p.HasExited) { throw "The app closed by itself with $($p.ExitCode)" }
+            Save-Screen $name; "Opened: $($p.MainWindowTitle)"; Stop-Process $p; Start-Sleep 3
+          }
+          $data = "$env:APPDATA/co.antimeridian.keepskip", "$env:LOCALAPPDATA/co.antimeridian.keepskip"
+          function Get-Data { Get-ChildItem $data -Recurse -File -ErrorAction SilentlyContinue | Where-Object FullName -notmatch 'EBWebView' | ForEach-Object { "$($_.FullName.Replace($HOME, '~')) $($_.Length)" } }
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern '*-setup.exe' --dir "$env:RUNNER_TEMP/old"
+          Install-App (Get-Item "$env:RUNNER_TEMP/old/*-setup.exe").FullName; Open-App old; 'Saved by the old version:'; $before = Get-Data; $before
+          Install-App (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName; 'After installing over it:'; $after = Get-Data; $after
+          if (Compare-Object @($before) @($after)) { throw 'Installing over the old version changed what it had saved' }
+          Open-App new
+          $e = Get-Entry; $where = $e.InstallLocation.Trim('"'); Start-Process $e.UninstallString.Trim('"') /S -Wait; Start-Sleep 5
+          if (Get-Entry) { throw 'It is still in the list of installed apps' }; if (Test-Path "$where/keepskip.exe") { throw "The app is still in $where" }
+          'Removed'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look-windows
+          path: ${{ runner.temp }}/look
+          if-no-files-found: ignore
+          retention-days: 7
