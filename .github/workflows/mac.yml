@@ -1,4 +1,5 @@
 # Tests and builds the Mac app on a GitHub Mac. Runs only when started by hand.
+# With the secrets from .github/mac-signing.ps1 it is also signed and notarized by Apple.
 name: mac
 on: workflow_dispatch
 permissions:
@@ -7,7 +8,7 @@ concurrency: mac
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: app
@@ -22,7 +23,30 @@ jobs:
       - name: Test with sample files
         run: cargo test --lib -- --nocapture --test-threads=1
         working-directory: app/src-tauri
-      - run: npx tauri build --target universal-apple-darwin --bundles app,dmg
+      - run: npx tauri build --target universal-apple-darwin --no-bundle
+      - name: Package, sign and notarize
+        timeout-minutes: 60
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          if [ -n "$CERTIFICATE" ]; then
+            key="$RUNNER_TEMP/key.p8"; trap 'rm -f "$key"' EXIT; (umask 077; printf %s "$KEY" | base64 -d > "$key")
+            export APPLE_CERTIFICATE="$CERTIFICATE" APPLE_CERTIFICATE_PASSWORD="$PASSWORD" APPLE_SIGNING_IDENTITY="Developer ID Application"
+            export APPLE_API_KEY="$KEY_ID" APPLE_API_ISSUER="$ISSUER" APPLE_API_KEY_PATH="$key"
+          else
+            echo "::notice::No signing secrets, so macOS will warn before it opens this build"
+          fi
+          npx tauri bundle --target universal-apple-darwin --bundles app,dmg
+          if [ -n "$CERTIFICATE" ]; then
+            dmg=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)
+            xcrun notarytool submit "$dmg" --key "$key" --key-id "$KEY_ID" --issuer "$ISSUER" --wait
+            xcrun stapler staple "$dmg"
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+          fi
       - name: Check the signature and architectures
         run: |
           cd src-tauri/target/universal-apple-darwin/release/bundle
@@ -33,7 +57,13 @@ jobs:
           hdiutil attach -quiet -nobrowse -mountpoint /tmp/dmg dmg/*.dmg
           ls -la /tmp/dmg
           codesign --verify --deep --strict /tmp/dmg/Keepskip.app && echo "the app inside the disk image is signed correctly"
-          spctl --assess --type execute -vv /tmp/dmg/Keepskip.app || true
+          codesign -dvv --entitlements - /tmp/dmg/Keepskip.app
+          spctl --assess --type execute -vv /tmp/dmg/Keepskip.app || [ -z "$SIGNED" ]
+          if [ -n "$SIGNED" ]; then
+            xcrun stapler validate /tmp/dmg/Keepskip.app
+            xcrun stapler validate dmg/*.dmg
+            spctl --assess --type open --context context:primary-signature -vv dmg/*.dmg
+          fi
           hdiutil detach -quiet /tmp/dmg
       - uses: actions/upload-artifact@v4
         with:
