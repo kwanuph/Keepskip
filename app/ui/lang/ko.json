@@ -292,7 +292,6 @@
  "Change folder": "폴더 변경",
  "Add to folder": "폴더에 추가",
  "New folder": "새 폴더",
- "No folders yet": "아직 폴더가 없습니다",
  "Create": "만들기",
  "Add": "추가",
  "Add {0}": "{0}개 추가",
@@ -386,5 +385,9 @@
  "Suggested folder": "추천 폴더",
  "Sorted folders": "정리한 폴더",
  "Undone: {0}": "되돌림: {0}",
- "Add to {0}##undo": "{0}에 추가"
+ "Add to {0}##undo": "{0}에 추가",
+ "Search names, folders and notes": "이름, 폴더, 메모 검색",
+ "Files to sort and folders": "정리할 파일과 폴더",
+ "Window": "창",
+ "Minimize": "최소화"
 }

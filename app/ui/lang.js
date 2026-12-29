@@ -24,8 +24,8 @@ async function speak() { // Loads a translation and renames everything already o
 const FM = new Map(), fm = (k, o) => { let f = FM.get(k); if (!f) FM.set(k, f = new Intl.DateTimeFormat(LOC, { timeZone: 'UTC', ...o })); return f; };
 const YMD = { year: 'numeric', month: 'long', day: 'numeric' }, MD = { month: 'long', day: 'numeric' }, part = t => { const d = new Date(t); return [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()]; };
 const full = t => fm('ymd', YMD).format(t), md = t => fm('md', MD).format(t), ym = t => cap0(fm('ym', { year: 'numeric', month: 'long' }).format(t)), mon = t => cap0(fm('m', { month: 'long' }).format(t));
-const AND = (z = '、') => (LANG === 'ja' ? '、' : LANG[0] === 'z' ? z : ', '), cap0 = s => (LANG === 'es' || LANG === 'fr' ? s[0].toUpperCase() + s.slice(1) : s); // The separator between names, and the first letter of a date used as a title
-const day1 = t => cap0((part(t)[0] === new Date().getFullYear() ? fm('mdw', { ...MD, weekday: 'long' }) : fm('ymdw', { ...YMD, weekday: 'long' })).format(t));
+const AND = (z = '、') => (LANG === 'ja' ? '、' : LANG[0] === 'z' ? z : ', '), headCap = s => s[0].toUpperCase() + s.slice(1), cap0 = s => (LANG === 'es' || LANG === 'fr' ? headCap(s) : s); // The separator between names, and the first letter of a date used as a title
+const day1 = (t, less) => { const n = less && !/^(ko|ja|zh)/.test(LANG) ? 'short' : 'long', o = { month: n, day: 'numeric', weekday: n }; return cap0((part(t)[0] === new Date().getFullYear() ? fm('mdw' + n, o) : fm('ymdw' + n, { year: 'numeric', ...o })).format(t)); }; // less: abbreviated, for narrow windows
 const clock = t => fm('hm' + hours, { hour: 'numeric', minute: '2-digit', ...(hours === '12' ? { hour12: true } : hours === '24' ? { hourCycle: 'h23' } : {}) }).format(t), at2 = t => `${full(t)} ${clock(t)}`;
 function range1(a, b, year) { // The first and last of several days. year: include the year. Also used in folder names, so no slashes or special spaces.
   const [y, m, d] = part(a), [Y, M, D] = part(b), one = y === Y && m === M; if (one && d === D) return year ? full(a) : md(a); year ||= y !== Y;

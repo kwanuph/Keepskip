@@ -620,7 +620,7 @@ fn chosen(name: &str) -> Option<Theme> {
 
 /// Settings the page needs before it loads, so a dark window doesn't flash light and the wrong language never shows
 fn first_look(set: &Settings) -> String {
-    let first = ["mode", "lang", "hours", "motion", "clear", "zoom"];
+    let first = ["mode", "lang", "hours", "motion", "clear", "zoom", "form"];
     let set: Settings = set.iter().filter(|(k, _)| first.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
     format!("((s, l) => {{ window.KEEP_SET = s; window.KEEP_LANGS = l; const e = document.documentElement; if (e) e.dataset.theme = s.mode === 'dark' || s.mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; }})({}, {})", json!(set), json!(os::languages()))
 }

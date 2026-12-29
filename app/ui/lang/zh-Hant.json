@@ -292,7 +292,6 @@
  "Change folder": "變更資料夾",
  "Add to folder": "加入資料夾",
  "New folder": "新增資料夾",
- "No folders yet": "還沒有資料夾",
  "Create": "建立",
  "Add": "加入",
  "Add {0}": "加入 {0} 個",
@@ -386,5 +385,9 @@
  "Suggested folder": "建議的資料夾",
  "Sorted folders": "已整理的資料夾",
  "Undone: {0}": "已復原：{0}",
- "Add to {0}##undo": "加入{0}"
+ "Add to {0}##undo": "加入{0}",
+ "Search names, folders and notes": "搜尋名稱、資料夾和筆記",
+ "Files to sort and folders": "待整理檔案和資料夾",
+ "Window": "視窗",
+ "Minimize": "最小化"
 }

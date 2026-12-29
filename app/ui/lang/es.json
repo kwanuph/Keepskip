@@ -292,7 +292,6 @@
  "Change folder": "Cambiar carpeta",
  "Add to folder": "Añadir a una carpeta",
  "New folder": "Carpeta nueva",
- "No folders yet": "Aún no hay carpetas",
  "Create": "Crear",
  "Add": "Añadir",
  "Add {0}": "Añadir {0}",
@@ -386,5 +385,9 @@
  "Suggested folder": "Carpeta sugerida",
  "Sorted folders": "Carpetas ordenadas",
  "Undone: {0}": "Deshecho: {0}",
- "Add to {0}##undo": "Añadir a {0}"
+ "Add to {0}##undo": "Añadir a {0}",
+ "Search names, folders and notes": "Buscar nombres, carpetas y notas",
+ "Files to sort and folders": "Archivos por organizar y carpetas",
+ "Window": "Ventana",
+ "Minimize": "Minimizar"
 }

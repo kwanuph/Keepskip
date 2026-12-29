@@ -292,7 +292,6 @@
  "Change folder": "フォルダーを変更",
  "Add to folder": "フォルダーに追加",
  "New folder": "新しいフォルダー",
- "No folders yet": "フォルダーはまだありません",
  "Create": "作成",
  "Add": "追加",
  "Add {0}": "{0}件を追加",
@@ -386,5 +385,9 @@
  "Suggested folder": "おすすめのフォルダ",
  "Sorted folders": "整理済みフォルダ",
  "Undone: {0}": "元に戻しました: {0}",
- "Add to {0}##undo": "{0}に追加"
+ "Add to {0}##undo": "{0}に追加",
+ "Search names, folders and notes": "名前、フォルダー、メモを検索",
+ "Files to sort and folders": "整理するファイルとフォルダー",
+ "Window": "ウィンドウ",
+ "Minimize": "最小化"
 }

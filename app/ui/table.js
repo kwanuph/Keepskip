@@ -93,6 +93,9 @@ function parked(p) { // Position of a kept file
   return flat(r.x + r.w / 2 + (up ? 10 : (p.rnd[0] - .5) * 6), r.at + r.h / 2 + i * r.step, w * (up ? 1.08 : 1), h * (up ? 1.08 : 1), (p.rnd[2] - .5) * (up ? .04 : .17), { r: 10, s: up ? .42 : .32, sb: up ? 26 : 16, sy: up ? 16 : 8, o: up ? 59 : 20 + i, a: S.info && S.mode === 'one' ? .3 : 1, ac: 1, th: 5 });
 }
 const wide1 = p => (!drawn1(p) ? 1e9 : p.asp > 1.8 ? 580 : p.asp > 1.2 ? 520 : 430);
+function setAt(a) { // Where each item of the current group goes, measured from the corner of the area
+  const c = S.cur, w = a.x1 - a.x0, h = Math.max(80, a.y1 - a.y0), key = `${w}/${h}`; if (!c) return []; if (c.key !== key) { c.key = key; c.at = pack(c.m, w, h, 26, 300); } return c.at;
+}
 function pack(list, w, h, gap, cap) { // Split into rows of similar length at the largest height that fits
   const n = list.length, sum = (a, b) => list.slice(a, b).reduce((q, p) => q + p.asp, 0); let best = null; const most1 = n > 24 ? 0 : 4;
   const cuts = (at, k) => (k === 1 ? [[n]] : Array.from({ length: Math.max(0, n - at - k + 1) }, (_, i) => at + i + 1).flatMap(e => cuts(e, k - 1).map(c => [e, ...c])));
@@ -109,7 +112,7 @@ function place() { // Order (oi) and spread position (bx) of the items in front
     const [f, a, b] = S.q; for (const p of sides) if (p !== a && p !== b) p.sd = 0; if (f) f.sd = 0; if (a && !a.sd) a.sd = b?.sd ? -b.sd : 1; if (b && (!b.sd || b.sd === a.sd)) b.sd = -a.sd; if (S.kept.length) for (const p of [a, b]) if (p) p.sd = 1; /* With kept files on the left, upcoming files only go on the right */ sides = [a, b].filter(Boolean);
     for (let i = 0; i < Math.min(4, S.q.length); i++) put(S.q[i], i, null); return;
   }
-  const a = area(), w = a.x1 - a.x0; if (S.mode === 'set') { const c = S.cur, h = Math.max(80, a.y1 - a.y0), key = `${w}/${h}`; if (c) { if (c.key !== key) { c.key = key; c.at = pack(c.m, w, h, 26, 300); } c.m.forEach((p, i) => put(p, null, c.at[i])); } return; }
+  const a = area(), w = a.x1 - a.x0; if (S.mode === 'set') { const at = setAt(a); S.cur?.m.forEach((p, i) => put(p, null, at[i])); return; }
   const key = `${S.wallV}/${w}`, L = S.wall; if (key !== wallKey) { wallKey = key; S.wallY = wallUp(L, w); bands = []; tall1 = 0; for (const p of L) { (bands[p.wx[1] / BAND | 0] ??= []).push(p); tall1 = Math.max(tall1, p.wx[3]); } } S.wmax = Math.max(0, S.wallY - (a.y1 - 20 - a.y0)); S.wy = clamp(S.wy, 0, S.wmax);
   const y0 = S.wy - a.y0 - 260, y1 = S.wy + H; for (let i = Math.max(0, y0 / BAND | 0), n = Math.min(bands.length - 1, (y1 + tall1) / BAND | 0); i <= n; i++) for (const p of bands[i] || []) if (p.wx[1] > y0 && p.wx[1] - p.wx[3] < y1) put(p, null, p.wx);
 }
@@ -124,8 +127,9 @@ function wallUp(L, w) { // Everything spread out by type
     for (; i < j; i++) { const p = L[i]; p.wx = [x + p.asp * h / 2, y + h / 2, p.asp * h, h]; x += p.asp * h + gap; } y += h + gap; }
   return y;
 }
+const beside1 = () => { const a = area(), c = S.view === 'sort' && S.mode === 'set' && S.cur; if (c) { const free = W - 46 - a.x0 - Math.max(0, ...setAt(a).filter(b => a.y0 + b[1] - b[3] / 2 < 170).map(b => b[0] + b[2] / 2)); return free < 230 ? 440 : free; } const p = S.view === 'sort' && S.mode === 'one' && S.p; if (!p) return 318; return Math.max(230, W / 2 - fit(p.asp, W * (W < 1100 ? .5 : .52), a.y1 - a.y0 - 10, wide1(p))[0] / 2 - 34); }; // Free width to the right of the current card or group, where messages go. A group can fill the window, and then the message covers it with a single line.
 function pileUp(p) { // One by one: the current item is large in the center, with the next ones beside it
-  const a = area(), i = p.oi, cx = W / 2, cy = (a.y0 + a.y1) / 2, ah = Math.max(60, a.y1 - a.y0), q = S.pull; if (i == null && p.skip) return flat(S.kx?.[3] ?? W - 70, rack().y - 60, 40 * p.asp, 40, 0, { r: 6, a: 0, o: 900 });
+  const a = area(), i = p.oi, cx = W / 2, cy = (a.y0 + a.y1) / 2, ah = Math.max(60, a.y1 - a.y0), q = S.pull; if (i == null && p.skip) return { ...away(p), a: 0 };
   if (i || i == null) { const near = i === 1 || i === 2 && !S.kept.length, d = p.sd || (S.q[1]?.sd ?? -1) * -1, h = .62 * Math.min(ah, 480) * Math.min(1, 1.25 / p.asp); return flat(cx + d * W * (near ? .335 : .46), cy + ah * .05, h * p.asp, h, d * .035, { r: 18, s: .32, sb: 28, sy: 14, o: 50 - (i || 9), a: !near || S.burst ? 0 : S.tour ? .28 : S.info ? .4 : .76, ac: 1 }); }
   if (S.tour?.fly) return toured(p, cx, cy);
   const [lw, lh] = fit(p.asp, W * (W < 1100 ? .5 : .52), ah - 10, wide1(p)), sw = sway(), [mx, my] = sw ? PULLS[step1()] : [0, 0]; if (!q) return flat(cx + mx * sw, cy + my * sw, lw, lh, mx * sw * .0004, { r: 24, s: .34, sb: 40, sy: 26, o: 60, ac: 1 });
@@ -141,22 +145,22 @@ function page(p) { // Viewing one item in a folder
 }
 /* ---------- Folder boxes ---------- */
 const spare = mark({ id: -1, name: '', m: [], n: 0 }), cases = () => [...groups, spare], marks = () => (S.view === 'src' ? srcs.filter(s => s.n) : boxed() ? cases() : []), boxed = () => !S.burst && (S.view === 'all' || S.view === 'sort' || S.view === 'find' && !S.word); // spare: an empty box for a suggested folder that doesn't exist yet
-const bare = () => !groups.length && !S.g && picked().length > 0, extra = () => S.view === 'sort' && (made0(S.g) || bare()), lead1 = () => (extra() ? spare : S.g); // lead1: the suggested box
-const push1 = m => { if (S.tour) return tried('put'); if (m === spare) return made0(S.g) ? put(S.g) : act.fresh(); put(m); };
+const extra = () => S.view === 'sort' && made0(S.g), lead1 = () => (extra() ? spare : S.g); // lead1: the suggested box
+const push1 = m => { if (S.tour) return tried('put'); put(m === spare ? S.g : m); };
 let belt = { k: '' };
 function girth() { // Width of the Keep, Delete, Skip and New folder buttons. They widen together when a language needs more room.
-  const n = W < 1040, k = `${LANG}${n}${dark}${S.mode === 'kind'}`; if (belt.k === k) return belt; const s = getComputedStyle(document.documentElement), c = document.createElement('canvas').getContext('2d'), wide = (z, L) => { c.font = `${s.getPropertyValue('--w')} ${z}px ${s.getPropertyValue('--font')}`; return Math.max(...L.map(t => c.measureText(t).width)); };
-  const kw = Math.ceil(clamp(wide(n ? 15 : 16, [tr('Delete'), S.mode === 'kind' ? tr('Deselect') : tr('Skip'), tr('Keep')]) + 22, n ? 80 : 92, 138)), nw = Math.ceil(clamp(wide(15, [tr('New folder'), tr('All folders')]) + (n ? 46 : 52), n ? 104 : 118, 190));
+  const n = W < 1040, k = `${LANG}${n}${dark}`; if (belt.k === k) return belt; const s = getComputedStyle(document.documentElement), c = document.createElement('canvas').getContext('2d'), wide = (z, L) => { c.font = `${s.getPropertyValue('--w')} ${z}px ${s.getPropertyValue('--font')}`; return Math.max(...L.map(t => c.measureText(t).width)); };
+  const kw = Math.ceil(clamp(wide(n ? 15 : 16, [tr('Delete'), tr('Skip'), tr('Keep'), tr('Deselect')]) + 22, n ? 80 : 92, 138)), nw = Math.ceil(clamp(wide(15, [tr('New folder'), tr('All folders')]) + (n ? 46 : 52), n ? 104 : 118, 190));
   stage.style.setProperty('--kw', kw + 'px'); stage.style.setProperty('--nw', nw + 'px'); return belt = { k, kw, nw };
 }
-function shelf(dt) { // Width and position of the boxes. The suggested one grows, and the row scrolls if there are many folders.
-  const snap1 = S.snap || still, k = snap1 ? 1 : 1 - Math.exp(-dt / 90), r = rack(), { kw, nw: n0 } = girth(), gp = W < 1040 ? 10 : 14, nw = bare() ? -gp : n0, best = lead1(), L = [...groups, ...(extra() ? [spare] : [])], n = L.length, room = W - 48 - kw * 3 - nw - gp * (n + 3);
-  S.near = (S.near || 0) + ((S.drop ? 1 : 0) - (S.near || 0)) * k; const bw = best ? clamp(room * .3, 216, 290) : 0, w1 = Math.min(200, (room - bw) / Math.max(1, n - (best ? 1 : 0))); sl = n > 1 && w1 < 116; const R = W - 48 - kw * 3 - nw - gp * 4, m = Math.max(1, Math.floor(best ? (R - 220) / (118 + gp) : (R + gp) / (118 + gp))), w = !sl ? w1 : best ? Math.min(160, (R - 220) / m - gp) : (R + gp) / m - gp, wide = sl && best ? R - m * (w + gp) : Math.min(bw, room); // Boxes still line up with the visible area while scrolling
+function shelf(dt) { // Width and position of the boxes. The suggested one grows, and the row scrolls if there are many folders. The buttons at both ends only depend on the window's size, so they never move while sorting.
+  const snap1 = S.snap || still, k = snap1 ? 1 : 1 - Math.exp(-dt / 90), r = rack(), { kw, nw } = girth(), gp = W < 1040 ? 10 : 14, all = Math.min(W - 48, 1480), l0 = (W - all) / 2, end1 = Math.max(kw * 2, W < 1200 ? 0 : kw + nw) + gp * 2, x0 = l0 + end1, x1 = l0 + all - (W < 1200 ? kw + nw + gp * 2 : end1), R = x1 - x0, best = lead1(), L = [...groups, ...(extra() ? [spare] : [])], n = L.length, room = R - gp * (n - 1);
+  S.near = (S.near || 0) + ((S.drop ? 1 : 0) - (S.near || 0)) * k; const bw = best ? clamp(room * .3, 216, 290) : 0, w1 = Math.min(200, (room - bw) / Math.max(1, n - (best ? 1 : 0))); sl = n > 1 && w1 < 116; const m = Math.max(1, Math.floor(best ? (R - 220) / (118 + gp) : (R + gp) / (118 + gp))), w = !sl ? w1 : best ? Math.min(160, (R - 220) / m - gp) : (R + gp) / m - gp, wide = sl && best ? R - m * (w + gp) : Math.min(bw, room); // Boxes still line up with the visible area while scrolling
   cases().forEach((g, i) => { g.i = i; const b = g === best; if (g === spare && !L.includes(g)) { g.bw = null; return; } const e = snap1 || g.bw == null ? 1 : k; for (const [f, v] of [['bw', b ? wide : w], ['bh', b ? r.h1 : Math.min(r.h, r.f + w * .40)], ['bf', b ? r.f1 : r.f]]) g[f] = mix(g[f] ?? v, v, e); });
-  const sum = L.reduce((a, g) => a + g.bw + gp, 0), x0 = 24 + (kw + gp) * 2, x1 = W - 24 - kw - nw - gp * 2, all = sum + kw * 3 + nw + gp * 3, from = (W - all) / 2; S.dmax = sl ? Math.max(0, sum - gp - (x1 - x0)) : 0;
+  const sum = L.reduce((a, g) => a + g.bw + gp, 0); S.dmax = sl ? Math.max(0, sum - gp - (x1 - x0)) : 0;
   if (sl) { const bi = L.indexOf(best), i0 = best ? clamp(bi - Math.floor(m / 2), 0, n - 1 - m) : clamp(Math.round(S.dox / (w + gp)), 0, n - m), c = L.slice(0, i0).reduce((a, g) => a + g.bw + gp, 0); if (S.pull && S.pull.y > H - dock() - 20) S.dox += (S.pull.x < x0 + 40 && S.pull.x > x0 ? -.5 : S.pull.x > x1 - 40 && S.pull.x < x1 ? .5 : 0) * dt; else if (!S.free) S.dox += (c - S.dox) * k; S.dox = clamp(S.dox, 0, S.dmax); } else S.dox = 0;
-  let x = sl ? x0 - S.dox : from + (kw + gp) * 2; for (const g of L) { g.dx = x + g.bw / 2; x += g.bw + gp; g.ea = !sl ? 1 : soft(.72, .98, Math.min(g.dx + g.bw / 2 - x0, x1 - g.dx + g.bw / 2) / g.bw); }
-  const xs = sl ? [24 + kw + gp, x1 + gp, x1 + gp * 2 + nw, 24] : [from + kw + gp, x, x + nw + gp, from], key = xs.map(v => v.toFixed(1)).join(); S.kx = [xs[0] + kw / 2, 0, xs[1] + nw / 2, xs[2] + kw / 2]; if (S.kk !== key) { S.kk = key; xs.forEach((v, i) => ui.style.setProperty('--k' + i, v.toFixed(1) + 'px')); ui.style.setProperty('--kb', (H - r.y).toFixed(1) + 'px'); } S.snap = false;
+  let x = sl ? x0 - S.dox : (x0 + x1 - sum + gp) / 2; for (const g of L) { g.dx = x + g.bw / 2; x += g.bw + gp; g.ea = !sl ? 1 : soft(.72, .98, Math.min(g.dx + g.bw / 2 - x0, x1 - g.dx + g.bw / 2) / g.bw); }
+  const xs = [l0 + kw + gp, l0 + all - kw - gp - nw, l0 + all - kw, l0], key = xs.map(v => v.toFixed(1)).join(); S.kx = xs[1] + nw / 2; if (S.kk !== key) { S.kk = key; xs.forEach((v, i) => ui.style.setProperty('--k' + i, v.toFixed(1) + 'px')); ui.style.setProperty('--kb', (H - r.y).toFixed(1) + 'px'); } S.snap = false;
 }
 function stands(t) { // Boxes move to their new places when the screen changes
   const on = boxed(), r = rack(), v = S.view; S.hox = clamp(S.hox || 0, 0, S.hmax[v] || 0); for (const g of [...cases(), ...srcs]) {
@@ -168,11 +172,38 @@ function stands(t) { // Boxes move to their new places when the screen changes
 }
 const FACE = [[.128, .04, .122], [-.128, .06, -.14], [0, -.01, .01]]; // From the front: sideways, down, tilt
 function docked(p) {
-  const g = byId[p.g], b = g.geo; if (!b) return flat(W / 2, H + 60, 40 * p.asp, 40, 0, { a: 0, o: 900 }); const k = p.k, on = k >= 0, [fx, fy, r] = g.face.length < 2 ? [0, .03, -.035] : FACE[Math.max(0, k)], w = b.pw * .58, h = w / 1.15;
+  const g = p.at || byId[p.g], b = g.geo; if (!b) return flat(W / 2, H + 60, 40 * p.asp, 40, 0, { a: 0, o: 900 }); const k = p.k, on = k >= 0, [fx, fy, r] = g.face.length < 2 ? [0, .03, -.035] : FACE[Math.max(0, k)], w = b.pw * .58, h = w / 1.15;
   const m = b.m, home = m > 0 && k < 2 ? slot(g, Math.max(0, k)) : null, X = b.x + fx * b.w, Y = b.y - b.h + h / 2 + fy * b.pw + (g.up1 || 0) * 1.5; // m: between a home screen slab (1) and a sorting box (0)
   return flat(home ? mix(X, home.x, m) : X, home ? mix(Y, home.y, m) : Y, home ? mix(w, SLAB.w * home.s, m) : w, home ? mix(h, SLAB.h * home.s, m) : h, home ? mix(r, home.rz * Math.PI / 180, m) : r, { r: Math.min(14, w * .13), a: on ? g.la * (k < 2 ? 1 - soft(.7, .98, m) : 1 - m) : 0, s: .3, sb: 9, sy: 5, o: 1000 + g.i * 150 + (on ? 3 - k : 0), ac: .7 });
 }
+const away = p => { const a = area(), h = Math.min(250, (a.y1 - a.y0) * .5) * Math.min(1, 1.4 / p.asp); return flat(W * .93, (a.y0 + a.y1) / 2 + (a.y1 - a.y0) * .06, h * p.asp, h, .07, { r: 14, s: .28, sb: 24, sy: 12, o: 5, ac: 1 }); }; // Where a skipped item goes: out to the right, behind the ones still waiting
 const sink = p => { const o = S.sink || { x: W / 2, y: H - 80 }; return flat(o.x, o.y, 36 * p.asp, 36, 0, { r: 6, a: 0, o: 900 }); }; // Where deleted items go
+/* ---------- The trash can ---------- */
+// Deleted files are drawn into the can, and undoing pours them back out. The lid opens for whatever is on its way.
+const lid = { a: 0, v: 0 }, steady = t => t; let canT;
+function mouth(e) { // The opening of the can: a button with its icon, or just a button
+  const v = $('svg', e), r = (v || e).getBoundingClientRect(), o = stage.getBoundingClientRect(); S.can = e; return { x: r.left - o.left + r.width / 2, y: r.top - o.top + r.height * (v ? .34 : .5), w: v ? r.width * .46 : Math.min(40, r.width * .5) };
+}
+function can1(ms) { // Screens without a Delete button get a can for as long as it takes
+  clearTimeout(canT); let e = $('.can', stage); if (!e) { e = document.createElement('i'); e.className = 'rnd can'; e.ariaHidden = 'true'; e.innerHTML = ic('t'); stage.append(e); } e.classList.remove('off'); S.sink = { ...mouth(e), x: W / 2 }; canT = setTimeout(() => { e.classList.add('off'); canT = setTimeout(() => e.remove(), 260); }, ms);
+}
+function eaten(L, e) { // e: the button they go into, if it isn't Delete
+  if (still) return; L = L.filter(p => p.tw || e && p.cur).slice(0, 60); if (!L.length) return; const t0 = performance.now(), gap = Math.min(80, 640 / L.length), ms = gap * L.length + 620; if (e) S.sink = mouth(e); else if (!S.can?.isConnected || !S.can.matches('.key')) can1(ms + 260);
+  L.forEach((p, i) => { p.tw = { f: p.tw?.f || p.cur, t0: t0 + i * gap, d: 620, e: steady, toss: 1, n: i, end: () => { lid.v += 160; DROPS.gulp(S.can); } }; }); dirty = 3; return nap(ms);
+}
+function poured(L) { // Undo: back out of the can
+  if (still || !L.length) return; L = L.slice(0, 40); const t0 = performance.now() + 90, gap = Math.min(70, 480 / L.length); if (!S.can?.isConnected || !S.can.matches('.key')) can1(gap * L.length + 640); DROPS.gulp(S.can); L.forEach((p, i) => { if (!cast.includes(p)) cast.push(p); const done = p.tw?.toss > 0 ? 1 - clamp(p.tw.k || 0, 0, 1) : 0; p.tw = { t0: t0 + (done ? -90 - done * 600 : i * gap), d: 600, e: steady, toss: -1, n: i }; }); dirty = 3;
+}
+function tossed(tw, g) { // Stays where it was while the engine bends it into the can
+  const k = clamp(tw.k, 0, 1), j = tw.toss > 0 ? k : (1 - k) ** 1.5; return { ...(tw.toss > 0 ? tw.f : g), o: 1e8 - tw.n, a: tw.toss < 0 && (tw.k < 0 || g.a < .01) ? 0 : 1 - soft(.9, 1, j), bend: Math.max(j, 1e-4) };
+}
+function bent1(g) { // What the engine needs to know about a sheet that bends
+  const ux = V.mul(Q.rot(g.q, [1, 0, 0]), g.w / 2), uy = V.mul(Q.rot(g.q, [0, 1, 0]), g.h / 2), L = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => project(V.add(g.p, V.add(V.mul(ux, a), V.mul(uy, b))))).filter(Boolean), x = L.map(c => c.x), y = L.map(c => c.y), o = S.sink; return [o.x, o.y, o.w || 14, g.bend, Math.min(...y), Math.max(...y), (Math.min(...x) + Math.max(...x)) / 2, Math.max(1, (Math.max(...x) - Math.min(...x)) / 2)];
+}
+function lids(dt) {
+  const e = S.can; if (!e?.isConnected) { lid.a = lid.v = 0; return; } let to = S.drop === 'trash' ? 30 : e.matches(':hover:not(:disabled)') ? 12 : 0; for (const p of cast) if (p.tw?.toss) { const k = (now - p.tw.t0) / p.tw.d; if (p.tw.toss > 0 ? k > -.2 && k < .94 : k < .5) { to = 48; break; } }
+  if (Math.abs(to - lid.a) + Math.abs(lid.v) < .3) { if (lid.a === to) return; lid.a = to; lid.v = 0; } else { for (let i = 0; i < 4; i++) { lid.v += ((to - lid.a) * 460 - lid.v * 25) * dt / 4000; lid.a += lid.v * dt / 4000; if (lid.a < 0) { lid.a = 0; lid.v *= -.3; } } dirty = Math.max(dirty, 2); } e.style.setProperty('--lid', -lid.a.toFixed(1) + 'deg'); DROPS.redo(e);
+}
 function fan(p) { // A burst, spread out
   const a = area(), b = p.bx; return b ? flat(a.x0 + b[0], a.y0 + b[1], b[2], b[3], (p.rnd[2] - .5) * .03, { r: 16, s: .24, sb: 22, sy: 12, o: 70, ac: 1 }) : flat((a.x0 + a.x1) / 2, (a.y0 + a.y1) / 2, 90 * p.asp, 90, 0, { a: 0 });
 }

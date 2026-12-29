@@ -475,6 +475,40 @@ fn program_files_stay() {
     assert_eq!(b.read(s), 0);
 }
 
+/// Pictures that come with a program drop out even when an earlier version listed them, along with their delete marks
+#[test]
+fn program_presets_drop_out() {
+    let b = bench("presets");
+    let from = b.dir.join("Documents");
+    let mut n = 0;
+    let mut put = |p: &str| {
+        n += 1;
+        let p = from.join(p);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        if scan_ext(&p) == "jpg" { picture(&p, n) } else { fs::write(&p, format!("text {n}")).unwrap() }
+    };
+    for p in ["Trip/a.jpg", "Render 3/Scenes/0b2e0856-c687-48c9-b076-a5bd24cfd5ca/scene.jpg", "Render 3/Scenes/tree.jpg", "Synth/Sets/knob.jpg", "Studio/presets/warm.jpg", "Studio/final.jpg"] {
+        put(p);
+    }
+    let names = || {
+        let mut l: Vec<String> = b.items().iter().map(|i| i["sp"][0]["n"].as_str().unwrap().to_string()).collect();
+        l.sort();
+        l
+    };
+    let s = b.connect(&from);
+    b.read(s);
+    assert_eq!(names(), ["a.jpg", "final.jpg", "knob.jpg", "tree.jpg", "warm.jpg"]); // Only the folder with a made-up ID is known so far
+    b.keep.db.lock().unwrap().execute("update file set bin = 1 where path like '%tree.jpg' or path like '%final.jpg'", []).unwrap();
+    for p in ["Render 3/Cache/x.txt", "Render 3/Config/x.txt", "Synth/Sets/Factory/x.txt", "Synth/Sets/User/x.txt"] {
+        put(p);
+    }
+    b.read(s);
+    assert_eq!(names(), ["a.jpg", "final.jpg", "warm.jpg"]);
+    let marked: i64 = b.keep.db.lock().unwrap().query_row("select count(*) from file where bin > 0", [], |r| r.get(0)).unwrap();
+    assert_eq!(marked, 1);
+    assert!(from.join("Render 3/Scenes/tree.jpg").exists() && from.join("Synth/Sets/knob.jpg").exists());
+}
+
 fn scan_ext(p: &Path) -> String {
     crate::scan::ext(p.to_str().unwrap())
 }

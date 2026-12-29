@@ -10,14 +10,21 @@ pub type Why = &'static str;
 
 /// The system's own folders, and folders of parts that programs put together
 const SYSTEM: &[&str] = &[
-    "$recycle.bin", "system volume information", "windows", "windows.old", "$windows.~bt", "$windows.~ws", "program files", "program files (x86)", "programdata", "appdata", "library", "recovery", "perflogs", "msocache", "applications",
+    "$recycle.bin", "system volume information", "windows", "windows.old", "$windows.~bt", "$windows.~ws", "program files", "program files (x86)", "programdata", "appdata", "library", "recovery", "perflogs", "msocache", "applications", "cache", "caches",
     "node_modules", "bower_components", "site-packages", "__pycache__", "__macosx", "venv", "pods", "deriveddata",
 ];
 const PACKED: &[&str] = &["photoslibrary", "app", "bundle", "lrdata", "lrlibrary", "fcpbundle", "imovielibrary", "aplibrary", "framework", "xcodeproj", "xcworkspace", "lproj", "lrplugin", "plugin", "component", "vst3"];
 /// Materials. Models, layouts and programs point at these files, and break when one goes missing.
-const PARTS: &[&str] = &["textures", "texture", "materials", "hdri", "hdris", "sprites", "shaders", "tilesets", "icons", "fonts", "locales", "텍스처", "텍스쳐", "아이콘", "폰트", "글꼴"];
+const PARTS: &[&str] = &["textures", "texture", "materials", "hdri", "hdris", "sprites", "shaders", "tilesets", "skins", "multisamples", "wavetables", "soundfonts", "impulse responses", "icons", "fonts", "locales", "텍스처", "텍스쳐", "아이콘", "폰트", "글꼴"];
 /// Folders that programs make inside Documents. Only the screenshots and recordings in them are read.
-const MIXED: &[&str] = &["my games", "adobe", "autodesk", "rockstar games", "ea games", "electronic arts", "battle.net", "image-line", "native instruments", "ableton", "steinberg", "mcneel", "windowspowershell", "powershell", "custom office templates", "사용자 지정 office 서식 파일"];
+const MIXED: &[&str] = &["my games", "adobe", "autodesk", "rockstar games", "ea games", "electronic arts", "battle.net", "image-line", "native instruments", "ableton", "steinberg", "xfer", "arturia", "izotope", "spectrasonics", "vital", "u-he", "toontrack", "output", "splice", "mcneel", "unreal engine", "epic games", "windowspowershell", "powershell", "custom office templates", "사용자 지정 office 서식 파일"];
+
+/// Program folders whose names go on with a version
+const MIXED_HEAD: &[&str] = &["visual studio 20", "twinmotion", "serum 2 presets", "serum presets"];
+/// Folders a program keeps for itself. People rarely make even one of these, so two side by side mean the folder around them is a program's.
+const KEPT: &[&str] = &["cache", "caches", "config", "configs", "logs", "crashes", "crash reports", "skins", "addons", "add-ons", "plugins", "plug-ins", "presets", "user presets", "factory presets", "multisamples", "wavetables", "shadercache", "webcache"];
+/// Instrument sounds and presets. Three or more in one folder mean its recordings are samples, not the user's own.
+const SOUND_EXT: &[&str] = &["fxp", "fxb", "vstpreset", "aupreset", "nki", "nkx", "nkc", "nksf", "nicnt", "sfz", "sf2", "sf3", "exs", "h2p", "serumpreset", "serumfx", "vital", "vitaltable", "phaseplant"];
 
 /// The user's own folders. A stray program file here doesn't make the folder a program's.
 const OWN: &[&str] = &["desktop", "documents", "downloads", "pictures", "videos", "movies", "music", "onedrive", "dropbox", "google drive", "바탕 화면", "문서", "다운로드", "사진", "동영상"];
@@ -34,11 +41,16 @@ pub fn closed(name: &str) -> Option<Why> {
     if PARTS.contains(&name) {
         return Some("parts");
     }
-    (SYSTEM.contains(&name) || PACKED.contains(&scan::ext(name).as_str())).then_some("app")
+    (SYSTEM.contains(&name) || PACKED.contains(&scan::ext(name).as_str()) || coded(name)).then_some("app")
+}
+
+/// Whether the name is an ID that a program made up, like 0b2e0856-c687-48c9-b076-a5bd24cfd5ca
+fn coded(name: &str) -> bool {
+    name.len() == 36 && name.bytes().enumerate().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == b'-' } else { c.is_ascii_hexdigit() })
 }
 
 pub fn mixed(name: &str) -> bool {
-    MIXED.contains(&name) || name.starts_with("visual studio 20")
+    MIXED.contains(&name) || MIXED_HEAD.iter().any(|h| name.starts_with(h))
 }
 
 /// Whether what's directly inside a folder shows that a program or project owns it. Expects lowercase names.
@@ -49,6 +61,7 @@ pub fn owner<'a>(dir: &Path, list: impl Iterator<Item = &'a str> + Clone) -> Opt
         return None;
     }
     let (mut exe, mut near, mut page, mut style) = (false, false, false, false);
+    let (mut kept, mut sound, mut factory, mut user) = (0, 0, false, false);
     for n in list {
         let e = scan::ext(n);
         let e = e.as_str();
@@ -62,8 +75,13 @@ pub fn owner<'a>(dir: &Path, list: impl Iterator<Item = &'a str> + Clone) -> Opt
         near |= NEAR_EXT.contains(&e) || NEAR.contains(&n);
         page |= n == "index.html" || n == "index.htm";
         style |= ["css", "js"].contains(&e) || ["css", "js"].contains(&n);
+        kept += KEPT.contains(&n) as u32;
+        sound += SOUND_EXT.contains(&e) as u32;
+        factory |= n == "factory";
+        user |= n == "user";
     }
-    if exe && near {
+    // Presets come as a 'Factory' folder next to a 'User' folder
+    if exe && near || kept > 1 || sound > 2 || factory && user {
         return Some("app");
     }
     (page && style).then_some("code")
@@ -157,7 +175,14 @@ mod tests {
         assert_eq!(of("/d/site", &["index.html", "css", "hero.jpg"]), Some("code"));
         assert_eq!(of("/d/web", &["package.json", "logo.png"]), Some("code"));
         assert_eq!(of("/d/Game project", &["assets", "projectsettings"]), Some("code"));
+        assert_eq!(of("/home/Documents/Twinmotion2025.2", &["cache", "config", "library", "templatescloudlibrary"]), Some("app"));
+        assert_eq!(of("/home/Documents/Synth/Presets", &["arp banks", "skins", "presets", "samples"]), Some("app"));
+        assert_eq!(of("/home/Documents/Synth/Samples", &["factory", "user"]), Some("app"));
+        assert_eq!(of("/d/Strings", &["a.sfz", "b.sfz", "c.sfz", "a1.flac"]), Some("app"));
         // Folders people keep their own files in
+        assert_eq!(of("/d/Studio", &["presets", "renders", "final.jpg"]), None);
+        assert_eq!(of("/d/Song", &["lead.fxp", "take 1.wav", "take 2.wav"]), None);
+        assert_eq!(of("/d/Site visit", &["factory", "bridge", "img_1.jpg"]), None);
         assert_eq!(of("/d/Trip", &["img_1.jpg", "notes.txt"]), None);
         assert_eq!(of("/d/Installers", &["zoom-setup.exe", "vscodeusersetup-x64.exe", "photo.jpg"]), None);
         assert_eq!(of("/home/Downloads", &["tool.dll", "tool.exe", "tool.ini", "a.jpg"]), None);
@@ -168,7 +193,9 @@ mod tests {
     #[test]
     fn names_alone() {
         assert!(closed("program files").is_some() && closed("textures").is_some() && closed("node_modules").is_some() && closed("rhino.app").is_some());
-        assert!(closed("summer").is_none() && closed("assets").is_none());
+        assert!(closed("skins").is_some() && closed("0b2e0856-c687-48c9-b076-a5bd24cfd5ca").is_some());
+        assert!(closed("summer").is_none() && closed("assets").is_none() && closed("factory").is_none() && closed("0b2e0856-c687-48c9-b076-photos-2025a").is_none());
+        assert!(mixed("twinmotion2025.2") && mixed("xfer") && !mixed("my renders"));
         assert!(saved_page("article_files", ["article.html"].into_iter()));
         assert!(!saved_page("scanned_files", ["other.html"].into_iter()));
         for n in ["README.md", "LICENSE.txt", "Third-Party Notices.txt", "favicon-32x32.png", "EULA.rtf", "requirements.txt"] {

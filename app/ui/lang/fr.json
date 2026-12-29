@@ -292,7 +292,6 @@
  "Change folder": "Changer de dossier",
  "Add to folder": "Ajouter à un dossier",
  "New folder": "Nouveau dossier",
- "No folders yet": "Aucun dossier pour l’instant",
  "Create": "Créer",
  "Add": "Ajouter",
  "Add {0}": "Ajouter {0}",
@@ -386,5 +385,9 @@
  "Suggested folder": "Dossier suggéré",
  "Sorted folders": "Dossiers triés",
  "Undone: {0}": "Annulé : {0}",
- "Add to {0}##undo": "Ajouter à {0}"
+ "Add to {0}##undo": "Ajouter à {0}",
+ "Search names, folders and notes": "Rechercher noms, dossiers et notes",
+ "Files to sort and folders": "Fichiers à trier et dossiers",
+ "Window": "Fenêtre",
+ "Minimize": "Réduire"
 }
