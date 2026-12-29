@@ -230,12 +230,47 @@ fn zoom(win: tauri::WebviewWindow, by: f64) -> Res<()> {
 
 fn scale(win: &tauri::WebviewWindow, by: f64) -> tauri::Result<()> {
     let by = by.clamp(0.5, 2.);
-    let (w, h) = (LEAST.0 * by, LEAST.1 * by);
+    let most = room(win)?;
+    let (w, h) = ((LEAST.0 * by).min(most.0), (LEAST.1 * by).min(most.1));
     win.set_zoom(by)?;
     win.set_min_size(Some(LogicalSize::new(w, h)))?;
     let now = win.inner_size()?.to_logical::<f64>(win.scale_factor()?);
     if !win.is_maximized()? && (now.width < w || now.height < h) {
         win.set_size(LogicalSize::new(now.width.max(w), now.height.max(h)))?;
+        inside(win)?;
+    }
+    Ok(())
+}
+
+/// The largest page size the window's screen has room for, without the taskbar, the menu bar and the window's own title bar
+fn room(win: &tauri::WebviewWindow) -> tauri::Result<(f64, f64)> {
+    let Some(m) = win.current_monitor()?.or(win.primary_monitor()?) else { return Ok((f64::MAX, f64::MAX)) };
+    let (area, out, page, k) = (m.work_area().size, win.outer_size()?, win.inner_size()?, win.scale_factor()?);
+    let left = |area: u32, out: u32, page: u32| area.saturating_sub(out.saturating_sub(page)) as f64 / k;
+    Ok((left(area.width, out.width, page.width), left(area.height, out.height, page.height)))
+}
+
+/// A side that is too long for the screen, shortened to leave a little space around the window
+fn fit(now: f64, room: f64, least: f64) -> f64 {
+    if now > room { (room - 32.).max(least).min(room) } else { now }
+}
+
+/// Moves the window back if part of it is past the edge of the screen
+fn inside(win: &tauri::WebviewWindow) -> tauri::Result<()> {
+    let Some(m) = win.current_monitor()?.or(win.primary_monitor()?) else { return Ok(()) };
+    let (area, at, size) = (m.work_area(), win.outer_position()?, win.outer_size()?);
+    let hold = |at: i32, from: i32, long: u32, size: u32| at.min(from + long as i32 - size as i32).max(from);
+    let to = tauri::PhysicalPosition::new(hold(at.x, area.position.x, area.size.width, size.width), hold(at.y, area.position.y, area.size.height, size.height));
+    if to != at { win.set_position(to) } else { Ok(()) }
+}
+
+/// Shrinks a window that is larger than its screen. Without this, the top and bottom are cut off on small laptops.
+fn shrink(win: &tauri::WebviewWindow) -> tauri::Result<()> {
+    let (most, now) = (room(win)?, win.inner_size()?.to_logical::<f64>(win.scale_factor()?));
+    if now.width > most.0 || now.height > most.1 {
+        win.set_min_size(Some(LogicalSize::new(LEAST.0.min(most.0), LEAST.1.min(most.1))))?;
+        win.set_size(LogicalSize::new(fit(now.width, most.0, LEAST.0), fit(now.height, most.1, LEAST.1)))?;
+        inside(win)?;
     }
     Ok(())
 }
@@ -639,11 +674,17 @@ fn window(app: &tauri::App) -> tauri::Result<()> {
     if theme.is_none() && win.theme().is_ok_and(|t| t == Theme::Dark) {
         let _ = win.set_background_color(Some(ground(true)));
     }
+    if !max {
+        let _ = shrink(&win);
+    }
     if by != 1. {
         let _ = scale(&win, by);
     }
     if last.is_none() {
         let _ = win.center();
+    }
+    if !max {
+        let _ = inside(&win);
     }
     if let Some(n) = felt {
         icon(app.handle().clone(), n);
@@ -836,6 +877,13 @@ mod tests {
         for l in ["ko", "en", "ja", "zh-Hans", "zh-Hant", "es", "fr", "de"] {
             assert_eq!(terms(l).len(), 20, "{l}");
         }
+    }
+
+    #[test]
+    fn window_fits_small_screens() {
+        assert_eq!((fit(1320., 1920., 900.), fit(860., 1032., 560.)), (1320., 860.)); // 1920×1080
+        assert_eq!((fit(1320., 1280., 900.), fit(860., 672., 560.)), (1248., 640.)); // 1920×1080 at 150%
+        assert_eq!((fit(1320., 911., 900.), fit(860., 540., 560.)), (900., 540.)); // Smaller than the least size
     }
 
     #[test]
