@@ -24,10 +24,10 @@ Keepskip looks through the folders you pick and lays everything out on one desk.
 
 ## Download
 
-Get Keepskip for Windows 11 or macOS 12.3 and later from the [latest release](https://github.com/kwanuph/Keepskip/releases/latest). It isn't signed with a paid certificate yet, so both systems stop it the first time you open it.
+Get Keepskip for Windows 11 or macOS 12.3 and later from the [latest release](https://github.com/kwanuph/Keepskip/releases/latest).
 
-- **Windows:** if you see "Windows protected your PC", click **More info**, then **Run anyway**.
-- **Mac:** drag Keepskip to Applications and open it once. When macOS blocks it, go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+- **Windows:** run the installer. It isn't code-signed yet, so if you see "Windows protected your PC", click **More info**, then **Run anyway**.
+- **Mac:** open the disk image and drag Keepskip to Applications. It's signed and notarized by Apple. The first time, click **Open** when macOS says it came from the internet.
 
 The Mac version is new and has had less testing than the Windows one. It hasn't been tested on an Intel Mac yet.
 
