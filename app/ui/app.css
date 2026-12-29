@@ -183,15 +183,15 @@ em i, .cnt em i, .left1 em i { font-style: normal; margin: 0; display: inline-bl
 .tag.nm { text-align: center; line-height: 24px; } .tag.nm b { display: block; font-size: 19px; line-height: 26px; font-weight: var(--w); letter-spacing: -.02em; max-width: none; overflow: hidden; text-overflow: ellipsis; }
 .tag.nm i { display: block; margin: 0; font-size: 16px; line-height: 23px; font-weight: var(--w); color: var(--mid); font-variant-numeric: tabular-nums; } .tag.nm.sm b { font-size: 17px; }
 .tag { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 17px; line-height: 23px; font-weight: var(--w); opacity: 0; visibility: hidden; }
-.tag b { font-weight: inherit; } .tag i { font-style: normal; font-weight: 400; }
+.tag b { font-weight: inherit; } .tag i { font-style: normal; font-weight: 400; } .tag :is(b, i, em) { position: relative; } /* macOS 26 skips drawing them otherwise */
 .tag.bx { overflow: hidden; border-radius: 26px; padding: 0 20px 13px; text-align: left; display: flex; flex-direction: column; justify-content: flex-end; }
 
-.tag.bx b { position: relative; font-size: 18px; line-height: 24px; letter-spacing: -.025em; overflow: hidden; text-overflow: ellipsis; }
-.tag.bx i { position: relative; font-size: 15px; line-height: 21px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; }
+.tag.bx b { font-size: 18px; line-height: 24px; letter-spacing: -.025em; overflow: hidden; text-overflow: ellipsis; }
+.tag.bx i { font-size: 15px; line-height: 21px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; }
 .tag.bx.sm { border-radius: 19px; padding: 0 14px 11px; } .tag.bx.sm b { font-size: 16px; line-height: 21px; } .tag.bx.sm i { line-height: 19px; }
 .tag.best { padding: 12px; gap: 8px; }
 .tag.best .tx { position: relative; display: flex; flex-direction: column; padding: 0 8px; min-width: 0; flex: none; } .tag.best .tx, .tag.best .tx > *, .tag.best .go, .tag.bx > b, .tag.bx > i { flex: none; width: 100%; } /* WebKit keeps the size from before the box grew unless the width is set */
-.tag.best b { font-size: 20px; line-height: 25px; } .tag.best em { position: relative; /* macOS 26 skips drawing it otherwise */ font-style: normal; font-size: 14px; line-height: 18px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; } .tag.bx:not(.best) b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; } .low .tag.bx:not(.best) b { -webkit-line-clamp: 1; }
+.tag.best b { font-size: 20px; line-height: 25px; } .tag.best em { font-style: normal; font-size: 14px; line-height: 18px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; } .tag.bx:not(.best) b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; } .low .tag.bx:not(.best) b { -webkit-line-clamp: 1; }
 .tag.best .go { position: relative; flex: none; height: 48px; border-radius: 99px; font-size: 17px; display: flex; align-items: center; justify-content: center; gap: 10px; }
 .low .tag.best { padding: 9px; gap: 6px; } .low .tag.best b { font-size: 18px; line-height: 22px; } .low .tag.best i { line-height: 19px; } .low .tag.best .go { height: 42px; }
 .key { position: absolute; z-index: 2; bottom: var(--kb, 26px); width: var(--kw, 92px); height: min(94px, var(--kw, 94px)); border-radius: 99px; display: grid; place-content: center; justify-items: center; gap: 3px; font-size: 16px; line-height: 21px; white-space: nowrap; transition: transform .2s var(--out), background .15s; }
@@ -416,8 +416,8 @@ kbd { display: inline-block; min-width: 32px; height: 30px; padding: 0 9px; bord
 .tag.pk:not(.on) .ck { background: none; stroke: #0000; box-shadow: inset 0 0 0 2px var(--ring); } .tag.pk.on .ck { background: var(--fill); box-shadow: none; }
 .tag.pk.on { --tn: .72; } [data-theme=dark] .tag.pk { --tn: .08; } [data-theme=dark] .tag.pk.on { --tn: .2; }
 .flow { position: absolute; z-index: 2; right: 24px; bottom: 24px; width: 460px; max-height: calc(100% - 48px); display: flex; flex-direction: column; border-radius: 32px; padding: 26px 26px 24px; animation: up .4s var(--out) both; }
-.flow.still { animation: none; } .flow.tall { top: 24px; }
-.win .flow { max-height: calc(100% - 108px); } .win .flow.tall { top: 84px; }
+.flow.still { animation: none; } .flow.tall { top: 84px; } /* Below the settings button */
+.win .flow { max-height: calc(100% - 108px); }
 .flow h2 { font-size: 26px; line-height: 34px; font-weight: var(--wt); letter-spacing: -.03em; } .flow h2 + .say { margin: 2px 0 8px; }
 .flow .cnt b { font-size: 60px; } .flow .cnt { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .flow .scr { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; margin: 0 -14px; padding: 0 14px; }
