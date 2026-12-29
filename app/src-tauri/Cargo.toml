@@ -1,6 +1,6 @@
 [package]
 name = "keepskip"
-version = "0.1.2"
+version = "0.1.3"
 description = "Sort the photos, videos, notes and other files scattered around your computer, one at a time"
 repository = "https://github.com/kwanuph/Keepskip"
 license = "MPL-2.0"
