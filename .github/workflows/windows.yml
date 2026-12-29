@@ -38,7 +38,7 @@ jobs:
           path: app/src-tauri/target/release/bundle/nsis/*-setup.exe
           retention-days: 7
       - name: Install over the latest release, open it and remove it
-        timeout-minutes: 8
+        timeout-minutes: 12
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -52,6 +52,8 @@ jobs:
             $e = Get-Entry; if (-not $e) { throw 'It is not in the list of installed apps' }
             "Installed $($e.DisplayVersion) in $($e.InstallLocation)"
           }
+          function Press($key) { [Windows.Forms.SendKeys]::SendWait($key); Start-Sleep 1 }
+          function Wait-For($what, $test) { for ($i = 0; $i -lt 60; $i++) { if (& $test) { return }; Start-Sleep 1 }; Save-Screen stuck; throw "Waited a minute for this: $what" }
           function Open-App($name) {
             $p = Start-Process (Join-Path (Get-Entry).InstallLocation.Trim('"') keepskip.exe) -PassThru; Start-Sleep 15
             if ($p.HasExited) { throw "The app closed by itself with $($p.ExitCode)" }
@@ -61,10 +63,20 @@ jobs:
           function Get-Data { Get-ChildItem $data -Recurse -File -ErrorAction SilentlyContinue | Where-Object FullName -notmatch 'EBWebView' | ForEach-Object { "$($_.FullName.Replace($HOME, '~')) $($_.Length)" } }
           gh release download --repo $env:GITHUB_REPOSITORY --pattern '*-setup.exe' --dir "$env:RUNNER_TEMP/old"
           Install-App (Get-Item "$env:RUNNER_TEMP/old/*-setup.exe").FullName; Open-App old; 'Saved by the old version:'; $before = Get-Data; $before
-          Install-App (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName; 'After installing over it:'; $after = Get-Data; $after
+          # The new version goes on through its setup window, with the keyboard
+          $want = (Get-Content package.json | ConvertFrom-Json).version; $exe = Join-Path (Get-Entry).InstallLocation.Trim('"') keepskip.exe; $was = (Get-FileHash $exe).Hash
+          $p = Start-Process (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName -PassThru; Start-Sleep 8; Save-Screen setup-1-ready
+          Press '{ENTER}'; Save-Screen setup-2-busy
+          Wait-For 'the new version to be installed' { (Get-Entry).DisplayVersion -eq $want -and (Get-FileHash $exe).Hash -ne $was }; Start-Sleep 5; Save-Screen setup-3-done
+          Press '{ESC}'; if (-not $p.WaitForExit(10000)) { throw 'The setup window did not close' }; if ($p.ExitCode) { throw "Setup ended with $($p.ExitCode)" }
+          "Installed $((Get-Entry).DisplayVersion)"; 'After installing over it:'; $after = Get-Data; $after
           if (Compare-Object @($before) @($after)) { throw 'Installing over the old version changed what it had saved' }
           Open-App new
-          $e = Get-Entry; $where = $e.InstallLocation.Trim('"'); Start-Process $e.UninstallString.Trim('"') /S -Wait; Start-Sleep 5
+          $e = Get-Entry; $where = $e.InstallLocation.Trim('"'); $kept = Get-Data; Start-Process $e.UninstallString.Trim('"'); Start-Sleep 8; Save-Screen remove-1-ready
+          Press '{ENTER}'; Wait-For 'the app to be removed' { -not (Get-Entry) -and -not (Test-Path $where) }; Start-Sleep 4; Save-Screen remove-2-done; Press '{ENTER}'
+          if (Compare-Object @($kept) @(Get-Data)) { throw 'Removing the app also removed what it had saved' }
+          # And once more without a window
+          Install-App (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName; Start-Process (Get-Entry).UninstallString.Trim('"') /S -Wait; Start-Sleep 5
           if (Get-Entry) { throw 'It is still in the list of installed apps' }; if (Test-Path "$where/keepskip.exe") { throw "The app is still in $where" }
           'Removed'
       - uses: actions/upload-artifact@v4

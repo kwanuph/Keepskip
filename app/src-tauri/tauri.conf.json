@@ -45,7 +45,7 @@
         "languages": ["English", "Korean", "Japanese", "SimpChinese", "TradChinese", "Spanish", "French", "German"],
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
-        "sidebarImage": "installer/sidebar.bmp",
+        "displayLanguageSelector": true,
         "installerHooks": "installer/hooks.nsh",
         "customLanguageFiles": { "Korean": "installer/ko.nsh" }
       }
