@@ -1,7 +1,7 @@
 //! The index. Nothing is ever written to the originals, only to this one file.
 
 use crate::scan::{self, Found, Meta, Walk};
-use crate::{Keep, guard, notes, os, pics};
+use crate::{Keep, guard, look, notes, os, pics};
 use rayon::prelude::*;
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
 use serde::{Deserialize, Serialize};
@@ -377,6 +377,7 @@ fn entries(keep: &Keep, app: &str) -> Result<Vec<Found>, String> {
 }
 
 /// Reads one source and brings the index up to date with new, changed and missing files. `tell` gets the step (0 looking through folders, 1 reading new files, 2 comparing files of the same size), how many so far, out of how many if known, and how much of the step is done.
+/// Step 3 isn't a step: a few times a second it names a picture that was just read, so it can be shown. It gets the number to ask for the picture by (see `find` in lib.rs) and the kind, in KINDS order.
 /// A `quiet` read returns "later" as soon as a delete or move is waiting.
 pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usize, f64) + Sync)) -> Result<Read, String> {
     let _one = keep.reading.lock().unwrap(); // Don't read two folders at once
@@ -463,12 +464,23 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
     new.par_iter_mut().filter(|f| f.kind == "photo" && !f.cloud && scan::ext(&f.path) == "png").for_each(|f| if scan::screen(&f.path) { f.kind = "shot" });
     new.retain(|f| !matches!(f.kind, "photo" | "shot") || want.contains(f.kind) || known.contains_key(&f.path));
 
+    let shown = Mutex::new((0, Instant::now()));
+    let show = |f: &Found, m: &Meta| {
+        let Some(kind) = look::KINDS.iter().position(|k| *k == f.kind && !matches!(*k, "memo" | "voice")) else { return };
+        if quiet || m.skip || f.cloud || f.note.is_some() || !shown.try_lock().is_ok_and(|mut s| (s.0 < 6 || s.1.elapsed().as_millis() > 280) && { *s = (s.0 + 1, Instant::now()); true }) {
+            return;
+        }
+        let mut list = keep.glance.lock().unwrap();
+        list.push((PathBuf::from(&f.path), f.mtime));
+        tell(3, list.len(), kind, 0.);
+    };
     let (all, n) = (new.len(), AtomicUsize::new(0));
     let metas: Vec<Meta> = new.par_iter().map(|f| {
         if stop() {
             return Meta::default();
         }
         let m = scan::meta(f);
+        show(f, &m);
         let k = n.fetch_add(1, Ordering::Relaxed) + 1;
         if k == all || due() {
             tell(1, k, all, k as f64 / all as f64);

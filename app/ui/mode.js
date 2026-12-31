@@ -1,5 +1,5 @@
 /* ---------- Chosen in Settings ---------- */
-const ZOOMS = ['90', '100', '110', '125'], REST = matchMedia('(prefers-reduced-motion: reduce)'), OPT = { begin: 'home', find: '1', zoom: '100', motion: 'auto', clear: '1', way: 'one', order: 'new', tips: '1', alike: '1', film: '1', roll: 'right', news: '1', tour: '' }, FIRST = { ...OPT }; let still = false;
+const ZOOMS = ['90', '100', '110', '125'], REST = matchMedia('(prefers-reduced-motion: reduce)'), OPT = { begin: 'home', find: '1', zoom: '100', motion: 'auto', clear: '1', way: 'one', order: 'new', tips: '1', alike: '1', film: '1', roll: 'right', news: '1', wait: 'stack', tour: '' }, FIRST = { ...OPT }; let still = false;
 const heed = set => { for (const k in OPT) if (set[k] != null) OPT[k] = String(set[k]); }, calmer = () => { still = OPT.motion === 'less' || OPT.motion !== 'on' && REST.matches; document.documentElement.classList.toggle('calm', still); }; // still: reduce motion
 const look2 = () => { const c = document.documentElement.classList; c.toggle('solid', OPT.clear === '0'); DROPS.tint(); dirty = 3; }, zoomed = () => call('zoom', { by: OPT.zoom / 100 }).then(() => cover1(OPT.zoom / 100)).catch(console.error);
 heed(PRE); calmer(); document.documentElement.classList.toggle('solid', OPT.clear === '0'); REST.addEventListener('change', calmer);

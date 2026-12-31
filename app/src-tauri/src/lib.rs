@@ -557,7 +557,7 @@ fn reply(code: StatusCode, kind: &str, body: Vec<u8>) -> Response<Vec<u8>> {
     Response::builder().status(code).header("Content-Type", kind).header("Access-Control-Allow-Origin", PAGE).header("Cache-Control", if code == StatusCode::OK || code == StatusCode::PARTIAL_CONTENT { "private, max-age=600" } else { "no-store" }).body(body).unwrap()
 }
 
-/// ks://localhost/t/id thumbnail, /v/id/size larger image (202 while still downloading), /p/id/page/size PDF page, /f/id audio and video, /o/id original photo
+/// ks://localhost/t/id thumbnail, /c/id thumbnail only if it's already saved, so the file isn't opened while it's being deleted or moved, /v/id/size larger image (202 while still downloading), /p/id/page/size PDF page, /f/id audio and video, /o/id original photo
 fn serve(keep: &Keep, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let none = || reply(StatusCode::NOT_FOUND, "text/plain", Vec::new());
     let part: Vec<&str> = req.uri().path().trim_matches('/').split('/').collect();
@@ -571,6 +571,7 @@ fn serve(keep: &Keep, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     };
     match part[0] {
         "t" if num(1).unwrap() > 0 => jpg(pics::small(&keep.cache, num(1).unwrap(), spot.mtime, &spot.path, spot.cloud)),
+        "c" => pics::saved(&keep.cache, num(1).unwrap(), spot.mtime).map_or_else(none, |b| reply(StatusCode::OK, "image/jpeg", b)),
         "v" => jpg(pics::view(&spot.path, size(2), spot.cloud).and_then(|i| pics::jpeg(&i, 88).ok_or(Miss::Never))),
         "p" if !spot.cloud => jpg(os::page(&spot.path, num(2).unwrap_or(0) as u32, size(3)).and_then(|i| pics::jpeg(&i, 88)).ok_or(Miss::Never)),
         "o" if !spot.cloud => raw(&spot.path).unwrap_or_else(none),

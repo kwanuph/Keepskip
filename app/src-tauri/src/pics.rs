@@ -105,6 +105,11 @@ pub fn small(dir: &Path, id: i64, stamp: i64, path: &Path, cloud: bool) -> Resul
     Ok(b)
 }
 
+/// A thumbnail that's already saved
+pub fn saved(dir: &Path, id: i64, stamp: i64) -> Option<Vec<u8>> {
+    fs::read(kept(dir, id, stamp)).ok()
+}
+
 /// What a photo looks like in 64 bits: whether each spot is brighter than the one to its right. Similar photos differ in only a few.
 pub fn gist(jpg: &[u8]) -> Option<i64> {
     let i = image::load_from_memory(jpg).ok()?.resize_exact(9, 8, image::imageops::FilterType::Triangle).into_luma8();

@@ -36,7 +36,7 @@ function Engine(seen, count) {
   const N = 24, MAX = 6000, buf = new Float32Array(N * MAX), ib = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.bufferData(gl.ARRAY_BUFFER, buf.byteLength, gl.DYNAMIC_DRAW); const loc = ['A', 'B', 'C', 'D', 'E', 'G'].map(at); loc.forEach(k => { gl.enableVertexAttribArray(k); gl.vertexAttribDivisor(k, 1); });
   const LW = 256, LH = 192, lo = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, lo); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 8, gl.RGBA8, LW, LH, count); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, gl.CLAMP_TO_EDGE);
   const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D_ARRAY, an.TEXTURE_MAX_ANISOTROPY_EXT, 8);
-  gl.uniform1i(U.lo, 0); gl.uniform1i(U.hi, 1); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); let n = 0, runs = [], way = null;
+  gl.uniform1i(U.lo, 0); gl.uniform1i(U.hi, 1); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); let n = 0, runs = [], way = null, veil = null, veilA, veilV;
   const push = (p, ux, uy, w, h, rad, a, layer, blur, kind, u, f0, f1, f2) => { if (n >= MAX) return; if (way) { if (runs.at(-1)?.[0] !== n) runs.push([n, null]); runs.at(-1)[2] = way; } const i = n++ * N; buf[i] = p[0]; buf[i + 1] = p[1]; buf[i + 2] = p[2]; buf[i + 3] = a; buf[i + 4] = ux[0]; buf[i + 5] = ux[1]; buf[i + 6] = ux[2]; buf[i + 7] = rad; buf[i + 8] = uy[0]; buf[i + 9] = uy[1]; buf[i + 10] = uy[2]; buf[i + 11] = layer; buf[i + 12] = w / 2; buf[i + 13] = h / 2; buf[i + 14] = blur; buf[i + 15] = kind; buf[i + 16] = u[0]; buf[i + 17] = u[1]; buf[i + 18] = u[2]; buf[i + 19] = u[3]; buf[i + 20] = f0; buf[i + 21] = f1; buf[i + 22] = f2; };
   const NO = [0, 0, 1, 1], pad = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true }), small = pad(8, 6);
   // Thumbnails are scaled on the GPU: the image goes into src, is fitted into cell, and cell's mipmaps are copied into the array
@@ -59,6 +59,12 @@ function Engine(seen, count) {
     piece(p, ux, uy, w, h, rad, a, layer, uv, fog, edge, shade, hi, gloss = 0, side = 0) { // side: the slab's edge. Only uses the image's color, blurred.
       if (hi) runs.push([n, hi]); push(p, ux, uy, w, h, rad, a, layer, gloss, side * .25, uv, fog, edge, shade); },
     mark: () => n,
+    fade(v) { // Fades out everything drawn so far
+      if (!veil) { veil = gl.createProgram(); gl.attachShader(veil, sh(gl.VERTEX_SHADER, `#version 300 es
+  void main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }`)); gl.attachShader(veil, sh(gl.FRAGMENT_SHADER, `#version 300 es
+  precision highp float; uniform float v; out vec4 o; void main(){ o = vec4(0, 0, 0, v); }`)); gl.linkProgram(veil); veilA = gl.createVertexArray(); veilV = gl.getUniformLocation(veil, 'v'); }
+      const was = gl.getParameter(gl.CURRENT_PROGRAM), wasA = gl.getParameter(gl.VERTEX_ARRAY_BINDING); gl.useProgram(veil); gl.bindVertexArray(veilA); gl.uniform1f(veilV, v); gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(wasA); gl.useProgram(was);
+    },
     end(cam, W, H, hue, cut, upto, dpr) { // hue: colors from mode.js. cut: where things fade out at the top and bottom, in px; only applies to what's drawn before upto.
       gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); if (!n) return;
       gl.uniform3fv(U.eye, cam.eye); gl.uniformMatrix3fv(U.R, false, [...cam.r, ...cam.u, ...cam.b]); gl.uniform4f(U.P, cam.F * 2 / W, cam.F * 2 / H, 0, 0); gl.uniform2f(U.O, 2 * cam.ox / W, -2 * cam.oy / H); gl.uniform3fv(U.fogc, hue.fog); gl.uniform3fv(U.shc, hue.shade); gl.uniform1f(U.deep, hue.deep); gl.uniform1f(U.pxs, dpr); gl.uniform2f(U.Z, W, H); const whole = [-2, -1, 1e8, 1.1e8], cy = y => (H - y) * dpr;

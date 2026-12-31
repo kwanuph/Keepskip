@@ -11,7 +11,7 @@ function Slabs(gl) {
     c += 9. * z * smoothstep(.09, .0, rr(vec2(a.x + .02, a.y + .02), vec2(.34, .20), .05)) * smoothstep(-.1, .5, r.y);
     c += 4. * smoothstep(.07, .0, abs(q.x - .82)) * smoothstep(.7, .3, abs(q.y)); return c; }`;
   const BODY = HEAD + VIEW + `
-  uniform sampler2D uT, uU; uniform float uMix, uN; uniform vec4 uP; // uN: samples per pixel. uP: aspect ratios of the two images, and whether an overflowing one is shown from the top left
+  uniform sampler2D uT, uU; uniform float uMix, uN; uniform vec4 uP, uWet; // uN: samples per pixel. uP: aspect ratios of the two images, and whether an overflowing one is shown from the top left. uWet: water level from 0 to 1, time, height of the waves, and how much the part above the water is drained of color
   float bev; float sd(vec3 q){ vec2 w = vec2(rr(q.xy, uH.xy - bev, max(uR - bev, 1.)), abs(q.z) - uH.z + bev); return min(max(w.x, w.y), 0.) + length(max(w, 0.)) - bev; }
   vec3 pic(sampler2D t, vec2 g, vec2 q){ vec2 h = uH.xy - uIn, u = q / h; float k = h.x / h.y; if (g.x > k) { float s = k / g.x; u.x = u.x * s - g.y * (1. - s); } else { float s = g.x / k; u.y = u.y * s + g.y * (1. - s); } return texture(t, vec2(.5 + u.x * .5, .5 - u.y * .5), -.7).rgb; }
   vec4 one(vec2 p){
@@ -22,7 +22,13 @@ function Slabs(gl) {
     vec2 e = vec2(.35, 0); vec3 n = normalize(vec3(sd(q + e.xyy) - sd(q - e.xyy), sd(q + e.yxy) - sd(q - e.yxy), sd(q + e.yyx) - sd(q - e.yyx)));
     vec3 f = refract(rd, n, 1. / 1.46); float k = (-uH.z - q.z) / min(f.z, -.12); vec2 u = q.xy + f.xy * k; float s = rr(u, uH.xy - 2., uR - 2.), side = 0.;
     if (s > 0.) { vec2 g = vec2(rr(u + e.xy, uH.xy, uR) - rr(u - e.xy, uH.xy, uR), rr(u + e.yx, uH.xy, uR) - rr(u - e.yx, uH.xy, uR)); u -= normalize(g + 1e-5) * s * 2.; side = clamp(s / 14., 0., 1.); }
-    vec3 c = back ? pic(uU, uP.zw, u) : mix(pic(uT, uP.xy, u), pic(uU, uP.zw, u), uMix); c = pow(c, vec3(2.1)); c *= 1.06;
+    vec3 c = back ? pic(uU, uP.zw, u) : mix(pic(uT, uP.xy, u), pic(uU, uP.zw, u), uMix);
+    if (uWet.w > 0.) { // The water stays level while the slab tilts
+      vec3 v = uM * vec3(u, -uH.z); vec2 top = vec2(abs(uM[0].x) * uH.x + abs(uM[1].x) * uH.y, abs(uM[0].y) * uH.x + abs(uM[1].y) * uH.y); float x = v.x / top.x, y = v.y / top.y * .5 + .5, w = uWet.y, h = uWet.z, base = mix(-.06, 1.06, uWet.x), px = uPx / top.y;
+      float a1 = base + h * (sin(x * 3.4 + w * 3.1) + .35 * sin(x * 8.1 - w * 2.3)), a2 = base + h * (sin(x * 2.9 - w * 2.4 + 1.9) + .35 * sin(x * 7.3 + w * 2.9 + 1.)) + h * .6, day = smoothstep(.4, .9, uB), l = dot(c, vec3(.3, .59, .11));
+      vec3 dry = mix(vec3((l * mix(.42, 1.25, day) - .5) * mix(.7, .42, day) + .5), mix(vec3(.227, .255, .31), vec3(.902, .918, .949), day), .45); float in1 = smoothstep(px, -px, y - a1), in2 = smoothstep(px, -px, y - a2) * .45;
+      c = mix(mix(c, dry, uWet.w), c, max(in1, in2)); c = mix(c, vec3(1.), .62 * smoothstep(.011, .004, abs(y - a1)) * step(1e-4, h)); }
+    c = pow(c, vec3(2.1)); c *= 1.06;
     if (uIn > 0.) { // Outside the photo it's clear acrylic. What's behind bends through it, and the photo's color bleeds faintly to the sides.
       float z = rr(u, uH.xy - uIn, max(uR - uIn, 3.)), on = clamp(.5 - z / uPx, 0., 1.); if (on < 1.) { vec3 v = uM * (back ? vec3(-u.x, u.y, uH.z) : vec3(u, -uH.z)); vec3 b = pow(scene(uC + vec2(v.x, -v.y)), vec3(2.1)) * vec3(.95, .985, 1.) * (1. + .30 * uB); b = mix(b, c, .42 * exp(-max(z, 0.) / (uIn * .55))); b *= 1. - .10 * exp(-max(z, 0.) / 1.6); c = mix(b, c, on); } }
     float w = smoothstep(0., -26., s); c = mix(c + (c * .22 + .035) * (1. - .92 * max(c.r, max(c.g, c.b))), c, w); c = mix(c, c * .80 + vec3(.05,.06,.08), side * .55);
@@ -41,18 +47,18 @@ function Slabs(gl) {
   const va = gl.createVertexArray(); gl.bindVertexArray(va); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.useProgram(body.pr); gl.uniform1i(body.u.uT, 2); gl.uniform1i(body.u.uU, 3); gl.uniform1i(body.u.uS, 4); const end = () => { gl.bindVertexArray(wasA); gl.bindBuffer(gl.ARRAY_BUFFER, wasB); gl.useProgram(was); }; end();
   const turn = (x, y, z) => { const d = Math.PI / 180, a = x * d, b = y * d, c = -z * d, A = Math.cos(a), B = Math.sin(a), C = Math.cos(b), D = Math.sin(b), E = Math.cos(c), F = Math.sin(c); return new Float32Array([E * C - F * B * D, F * C + E * B * D, -A * D, -F * A, E * A, B, E * D + F * B * C, F * D - E * B * C, A * C]); }; // Rz·Rx·Ry
-  const chip = c => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([...c.map(v => v * 255), 255])); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); return { t, as: 1.43, c }; };
+  const DRY = [0, 0, 0, 0], chip = c => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([...c.map(v => v * 255), 255])); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); return { t, as: 1.43, c }; };
   return {
     chip, // A flat color until the image arrives
     draw(list, W, H, dpr, light, hue, grab) { // grab: copies the frame seen through the border. Taken once for the backs (back1) and once for the fronts.
-      // One slab: x y center, w h d r size and corner radius, s scale, rx ry rz tilt in degrees, z height, a, t and u two images, mix the blend between them. Flipped over, it shows u.
+      // One slab: x y center, w h d r size and corner radius, s scale, rx ry rz tilt in degrees, z height, a, t and u two images, mix the blend between them, wet the water in it (see uWet), sh strength of the shadow, eye how open the eyes are, ex ey where they look. Flipped over, it shows u.
       if (!list.length) return; gl.bindVertexArray(va); let P = null;
       const each = (o, cast) => {
         if (!(o.a > .003)) return; const M = turn(o.rx || 0, o.ry || 0, o.rz || 0), k = o.s, hx = o.w * k / 2, hy = o.h * k / 2, hz = o.d * k / 2, z = (o.z || 0) * k, A = o.t, B = o.u || o.t, rad = Math.hypot(hx, hy, hz) * 1.12;
         const go = (p, x, y, q) => { P = p; gl.useProgram(p.pr); const u = p.u; gl.uniform2f(u.uV, W, H); gl.uniform4f(u.uQ, x, y, q, q); gl.uniform2f(u.uC, x, y); gl.uniform3f(u.uH, hx, hy, hz); gl.uniformMatrix3fv(u.uM, false, M); gl.uniform1f(u.uR, o.r * k); if (u.uL) gl.uniform2f(u.uL, light, 0); if (u.uPx) gl.uniform1f(u.uPx, 1 / dpr); if (u.uB) gl.uniform1f(u.uB, hue.room); if (u.uIn) { gl.uniform1f(u.uIn, (o.rim || 0) * k); gl.uniform3fv(u.uG0, hue.sky); gl.uniform3fv(u.uG1, hue.fog); } return u; };
-        if (cast) { for (const [dx, dy, s, al, c] of [[3, 9, 9, .24, .18], [9 + z * .10, 26 + z * .42, 30 + z * .30, .34, .55]]) { const u = go(shade, o.x + dx * k, o.y + dy * k, rad + s * 2); gl.uniform1f(u.uS, s * k); gl.uniform3f(u.uTint, ...hue.cast.map((v, i) => v * (1 - c) + A.c[i] * c * hue.glow)); gl.uniform1f(u.uA, al * o.a); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); } return; }
-        const u = go(body, o.x, o.y, rad); gl.uniform1f(u.uA, o.a); gl.uniform1f(u.uMix, o.mix || 0); gl.uniform1f(u.uN, dpr < 1.5 ? 4 : 1); gl.uniform4f(u.uP, A.as, A.top || 0, B.as, B.top || 0); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, B.t); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, A.t); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        if (o.eye > .01) for (const sx of [-1, 1]) { const v = go(eye, o.x, o.y, rad), w = o.w * k; gl.uniform3f(v.uE, sx * w * .153, w * .016, hz + w * .008); gl.uniform3f(v.uW, w * .071 * o.eye, w * .101 * o.eye * Math.max(.06, o.lid ?? 1), w * .035); gl.uniform1f(v.uA, o.a); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+        if (cast) { if (o.sh !== 0) for (const [dx, dy, s, al, c] of [[3, 9, 9, .24, .18], [9 + z * .10, 26 + z * .42, 30 + z * .30, .34, .55]]) { const u = go(shade, o.x + dx * k, o.y + dy * k, rad + s * 2); gl.uniform1f(u.uS, s * k); gl.uniform3f(u.uTint, ...hue.cast.map((v, i) => v * (1 - c) + A.c[i] * c * hue.glow)); gl.uniform1f(u.uA, al * o.a * (o.sh ?? 1)); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); } return; }
+        const u = go(body, o.x, o.y, rad); gl.uniform1f(u.uA, o.a); gl.uniform1f(u.uMix, o.mix || 0); gl.uniform4f(u.uWet, ...(o.wet || DRY)); gl.uniform1f(u.uN, dpr < 1.5 ? 4 : 1); gl.uniform4f(u.uP, A.as, A.top || 0, B.as, B.top || 0); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, B.t); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, A.t); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        if (o.eye > .01) for (const sx of [-1, 1]) { const v = go(eye, o.x, o.y, rad), w = o.w * k; gl.uniform3f(v.uE, sx * w * .153 + (o.ex || 0) * k, w * .016 + (o.ey || 0) * k, hz + w * .008); gl.uniform3f(v.uW, w * .071 * o.eye, w * .101 * o.eye * Math.max(.06, o.lid ?? 1), w * .035); gl.uniform1f(v.uA, o.a); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
       };
       for (const L of [list.filter(o => o.back1), list.filter(o => !o.back1)]) { if (!L.length) continue; if (L.some(o => o.rim)) { L.forEach(o => each(o, true)); gl.bindVertexArray(wasA); grab(); gl.bindVertexArray(va); L.forEach(o => each(o)); } else L.forEach(o => { each(o, true); each(o); }); }
       if (P) end(); else gl.bindVertexArray(wasA);

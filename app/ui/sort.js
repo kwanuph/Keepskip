@@ -53,7 +53,7 @@ function cluster() { // Groups items that would go to the same folder. Skipped o
 }
 function guess() { const c = new Map(), L = picked(); L.slice(0, 400).forEach(p => { const g = TO(p); if (g) c.set(g, (c.get(g) || 0) + 1); }); const b = most(c); S.g = b && b[1] * 2 > Math.min(400, L.length) ? b[0] : null; } // Only suggest a folder if more than half of the selection would go there
 function aim() {
-  S.info = false; S.burst = null; S.pull = S.drop = S.hov = null; S.free = false; S.off = new Set(); clearTimeout(S.warm); if (S.fg) { faces(S.fg); S.fg = null; }
+  S.info = false; S.burst = null; S.pull = S.drop = S.hov = null; S.off = new Set(); clearTimeout(S.warm); if (S.fg) { faces(S.fg); S.fg = null; }
   if (S.mode === 'set') { S.cur = cluster()[0] || null; S.p = S.cur?.m[0] || null; S.g = S.cur?.g || null; return; }
   if (S.mode === 'kind') { S.tally = SORTS.map(k => S.q.reduce((n, p) => n + k.has.has(p.kind), 0)); if (!S.tally[S.kd]) { S.kd = Math.max(0, S.tally.findIndex(n => n)); S.wy = 0; } S.wall = S.q.filter(p => SORTS[S.kd].has.has(p.kind)).sort((a, b) => b.t - a.t); S.wallV++; S.sel = new Set(S.wall.filter(p => S.sel.has(p))); S.p = S.wall[0] || null; guess(); return; }
   S.p = S.q[0] || null; S.g = TO(S.p); S.why = S.p ? why(S.p) : null; if (S.g && !made0(S.g)) faces(S.fg = S.g, proof(S.why[2], 3)); S.warm = setTimeout(() => S.q.slice(1, 3).forEach(p => sharp(p, 1200)), 700);
