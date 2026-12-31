@@ -517,6 +517,7 @@ fn scan_ext(p: &Path) -> String {
 #[cfg(windows)]
 #[test]
 fn deleting_does_not_wait_for_a_quiet_read() {
+    use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
     let b = bench("yield");
     let from = b.dir.join("Photos");
@@ -534,8 +535,19 @@ fn deleting_does_not_wait_for_a_quiet_read() {
     }
     let ids: Vec<i64> = (0..20).map(|i| b.id(&format!("gone {i}.txt"))).collect();
     std::thread::scope(|x| {
-        let reads = x.spawn(|| store::read(&b.keep, s, true, &|_, _, _, _| {}).map(|r| r.fresh));
-        std::thread::sleep(Duration::from_millis(100));
+        let (tell, busy) = std::sync::mpsc::channel();
+        let keep = &b.keep;
+        // Holds the read at its first files until the delete is waiting, so a fast computer can't finish it first
+        let reads = x.spawn(move || {
+            store::read(keep, s, true, &|step, _, _, _| {
+                let t = Instant::now();
+                let _ = tell.send(step);
+                while step == 1 && keep.wait.load(Ordering::SeqCst) == 0 && t.elapsed() < Duration::from_secs(10) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }).map(|r| r.fresh)
+        });
+        while busy.recv_timeout(Duration::from_secs(30)).unwrap() != 1 {}
         let t = Instant::now();
         let mine = b.keep.turn();
         let waited = t.elapsed();
