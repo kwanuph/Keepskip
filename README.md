@@ -48,9 +48,6 @@ Both are on the [latest release](https://github.com/kwanuph/Keepskip/releases/la
 
 The Mac version has had less testing than the Windows one, and it hasn't been tried on an Intel Mac yet.
 
-> [!NOTE]
-> This page describes the current code, which is ahead of version 0.1.5. The tutorial with example pictures, renaming and merging folders, stacking similar photos, the <kbd>1</kbd> to <kbd>9</kbd> shortcuts and update notices come with the next release.
-
 ## Getting started
 
 1. **Choose what to sort.** Pick the kinds of files you want, such as photos or screenshots, then the folders to load them from. Only the folders you choose are read.
