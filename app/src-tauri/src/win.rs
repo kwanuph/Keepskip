@@ -203,11 +203,12 @@ pub fn trash_all(paths: &[&Path]) -> Vec<Result<Option<PathBuf>, &'static str>> 
             op.PerformOperations()
         }
     };
+    let names: Vec<String> = paths.iter().map(|p| long(p).to_lowercase()).collect(); // While they're still there
     if paths.len() > 1 {
         let _ = run();
     }
-    let mut told: HashMap<String, _> = log.borrow_mut().drain(..).map(|(p, r)| (p.to_lowercase(), r)).collect();
-    paths.iter().map(|p| match told.remove(&p.to_string_lossy().to_lowercase()) {
+    let mut told: HashMap<String, _> = log.borrow_mut().drain(..).map(|(p, r)| (long(Path::new(&p)).to_lowercase(), r)).collect();
+    paths.iter().zip(names).map(|(p, name)| match told.remove(&name) {
         Some(Ok(to)) => Ok(to),
         _ if paths.len() > 1 && std::fs::symlink_metadata(p).is_err() => Ok(None),
         _ => trash(p),
@@ -217,6 +218,13 @@ pub fn trash_all(paths: &[&Path]) -> Vec<Result<Option<PathBuf>, &'static str>> 
 fn wide(p: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
     p.as_os_str().encode_wide().chain([0]).collect()
+}
+
+/// The path with short names like RUNNER~1 written out. Explorer always answers with the full names.
+fn long(p: &Path) -> String {
+    let mut b = vec![0u16; 1024];
+    let n = unsafe { GetLongPathNameW(PCWSTR(wide(p).as_ptr()), Some(&mut b)) } as usize;
+    if n == 0 || n > b.len() { p.to_string_lossy().into() } else { String::from_utf16_lossy(&b[..n]) }
 }
 
 fn volume(p: &Path) -> Option<Vec<u16>> {
@@ -353,7 +361,7 @@ fn retouch(link: &Path, exe: &Path, icon: Option<&Path>) -> Win<bool> {
         let mut b = [0u16; 1024];
         l.GetPath(&mut b, std::ptr::null_mut(), 0)?;
         let to = String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(0)]);
-        if !to.eq_ignore_ascii_case(&exe.to_string_lossy()) {
+        if long(Path::new(&to)).to_lowercase() != long(exe).to_lowercase() {
             return Ok(false);
         }
         l.SetIconLocation(&HSTRING::from(icon.unwrap_or(exe)), 0)?;
