@@ -26,7 +26,7 @@ fn bench(name: &str) -> Bench {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("Photos/Trip")).unwrap();
     let db = store::open(&dir.join("test.db")).unwrap();
-    let keep = Keep { db: db.into(), cache: dir.join("cache"), pool: pics::Pool::new(1), reading: Default::default(), stop: Default::default(), look: Default::default(), nobin: Default::default(), glance: Default::default() };
+    let keep = Keep { db: db.into(), cache: dir.join("cache"), pool: pics::Pool::new(1), reading: Default::default(), wait: Default::default(), stop: Default::default(), look: Default::default(), nobin: Default::default(), glance: Default::default() };
     Bench { dir, keep }
 }
 
@@ -38,7 +38,7 @@ impl Bench {
         db.last_insert_rowid()
     }
     fn read(&self, source: i64) -> usize {
-        store::read(&self.keep, source, &|_, _| {}).unwrap().fresh
+        store::read(&self.keep, source, false, &|_, _, _, _| {}).unwrap().fresh
     }
     fn items(&self) -> Vec<serde_json::Value> {
         serde_json::from_str(&store::items(&self.keep.db.lock().unwrap()).unwrap()).unwrap()
@@ -93,7 +93,7 @@ fn read_move_undo() {
     assert_eq!(kept(tree(&root).into_iter().chain(tree(&from)).collect()), kept(before.clone()));
     assert_eq!(b.read(s), 0); // Reading again after a move doesn't turn up new files
 
-    assert!(files::undo(&b.keep, moved.batch).unwrap().iter().all(|d| d.ok));
+    assert!(files::undo(&b.keep, moved.batch, &|_| {}).unwrap().iter().all(|d| d.ok));
     assert_eq!(tree(&from), before);
     assert!(!root.join("Road trip").exists());
 }
@@ -343,7 +343,7 @@ mod mac {
             let r = { let db = b.keep.db.lock().unwrap(); db.execute("update source set root = 0", []).unwrap(); db.query_row("select id from source where path like '/Volumes/%'", [], |r| r.get(0)).unwrap() };
             assert_eq!((b.read(r), b.items().len()), (0, 1), "a moved file was taken for a new one");
             let coast = b.id("Coast.jpg");
-            let u = files::undo(&b.keep, m.batch).unwrap();
+            let u = files::undo(&b.keep, m.batch, &|_| {}).unwrap();
             let back = u.iter().find(|d| d.id == coast).unwrap();
             assert!(back.ok, "undo {:?}", back.why);
             let (old, new) = (before.iter().find(|f| f.0.ends_with("Coast.jpg")).unwrap(), tree(&from).into_iter().find(|f| f.0.ends_with("Coast.jpg")).unwrap());
@@ -511,4 +511,81 @@ fn program_presets_drop_out() {
 
 fn scan_ext(p: &Path) -> String {
     crate::scan::ext(p.to_str().unwrap())
+}
+
+/// Deletes a pile of files while the folder is being read in the background
+#[cfg(windows)]
+#[test]
+fn deleting_does_not_wait_for_a_quiet_read() {
+    use std::time::{Duration, Instant};
+    let b = bench("yield");
+    let from = b.dir.join("Photos");
+    for i in 0..20 {
+        fs::write(from.join(format!("gone {i}.txt")), format!("delete me {i}")).unwrap();
+    }
+    let s = b.connect(&from);
+    b.read(s);
+    for d in 0..100 {
+        let p = from.join(format!("many/{d}"));
+        fs::create_dir_all(&p).unwrap();
+        for f in 0..30 {
+            fs::write(p.join(format!("n{f}.txt")), format!("note {d} {f}")).unwrap();
+        }
+    }
+    let ids: Vec<i64> = (0..20).map(|i| b.id(&format!("gone {i}.txt"))).collect();
+    std::thread::scope(|x| {
+        let reads = x.spawn(|| store::read(&b.keep, s, true, &|_, _, _, _| {}).map(|r| r.fresh));
+        std::thread::sleep(Duration::from_millis(100));
+        let t = Instant::now();
+        let mine = b.keep.turn();
+        let waited = t.elapsed();
+        assert_eq!(reads.join().unwrap(), Err("later".to_string()));
+        assert!(waited < Duration::from_millis(400), "{waited:?}");
+        let seen = std::cell::RefCell::new(Vec::new());
+        let done = files::delete(&b.keep, &ids, false, &|n| seen.borrow_mut().push(n)).unwrap();
+        assert!(done.iter().all(|d| d.ok) && done.len() == 20);
+        assert_eq!(*seen.borrow(), [16, 20]);
+        drop(mine);
+    });
+    assert!((0..20).all(|i| !from.join(format!("gone {i}.txt")).exists()));
+    assert_eq!(b.read(s), 3000);
+    let db = b.keep.db.lock().unwrap();
+    let bin: Vec<String> = db.prepare("select dst from job where kind = 'trash' and state = 'done'").unwrap().query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+    assert_eq!(bin.len(), 20);
+    for p in bin {
+        fs::remove_file(&p).unwrap();
+        let _ = fs::remove_file(p.replacen("\\$R", "\\$I", 1));
+    }
+}
+
+/// Shots of one subject taken within a minute are offered as a group once. A different subject and sorted photos stay out.
+#[test]
+fn similar_shots() {
+    let b = bench("alike");
+    let from = b.dir.join("Photos");
+    let shot = |name: &str, dx: f32, flip: bool| {
+        let f = move |x: u32, y: u32| {
+            let (x, y) = ((if flip { 399 - x } else { x }) as f32 + dx, y as f32);
+            let v = 128. + 60. * (x / 47.).sin() + 50. * (y / 31. + x / 90.).cos();
+            Rgb([v as u8; 3])
+        };
+        RgbImage::from_fn(400, 300, f).save(from.join(name)).unwrap();
+    };
+    shot("A1.png", 0., false);
+    shot("A2.png", 2., false);
+    shot("A3.png", 4., false);
+    shot("B1.png", 0., true);
+    let s = b.connect(&from);
+    b.read(s);
+    {
+        let db = b.keep.db.lock().unwrap();
+        for (n, name) in ["A1", "A2", "A3", "B1"].iter().enumerate() {
+            db.execute("update file set exact = 1, t = ? where path like ?", rusqlite::params![1_700_000_000_000_i64 + n as i64 * 30_000, format!("%{name}.png")]).unwrap();
+        }
+    }
+    let a: Vec<i64> = ["A1.png", "A2.png", "A3.png"].iter().map(|n| b.id(n)).collect();
+    assert_eq!(store::alike(&b.keep, false).unwrap(), std::slice::from_ref(&a));
+    assert!(store::alike(&b.keep, false).unwrap().is_empty());
+    b.keep.db.lock().unwrap().execute("insert into member values (?, 0, 1)", [a[0]]).unwrap();
+    assert_eq!(store::alike(&b.keep, true).unwrap(), [a[1..].to_vec()]);
 }

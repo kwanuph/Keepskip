@@ -1,0 +1,104 @@
+/* ---------- Small menu ---------- */
+const FINDER = () => (WIN ? tr('Open in File Explorer') : tr('Open in Finder')), noMenu = () => { $('.menu', stage)?.remove(); };
+function menu(L, at) { // L: [text, what it does, icon, red]. at: the pointer's position, or the button to open under
+  noMenu(); L = L.filter(Boolean); if (!L.length) return; hush(); untip(); const e = document.createElement('div'), from = at.matches ? at : null; e.className = 'menu'; e.setAttribute('role', 'menu'); e.innerHTML = L.map(([t, , i, red], n) => `<button role="menuitem" data-n="${n}"${red ? ' class="red"' : ''}>${ic(i)}<span>${esc(t)}</span></button>`).join(''); stage.append(e);
+  const o = stage.getBoundingClientRect(), r = from?.getBoundingClientRect(), w = e.offsetWidth, h = e.offsetHeight, x = r ? r.right - o.left - w : at.x, y = r ? r.bottom - o.top + 8 : at.y; e.style.left = clamp(x, 10, W - w - 10) + 'px'; e.style.top = (y + h > H - 10 ? Math.max(10, (r ? r.top - o.top - 8 : at.y) - h) : y) + 'px';
+  e.addEventListener('click', x => { x.stopPropagation(); const b = x.target.closest('button'); if (!b) return; noMenu(); L[+b.dataset.n][1](); }); if (x0()) $('button', e).focus();
+}
+function menuKey(e) { // While a menu is open, keys only work inside it
+  const m = $('.menu', stage), L = m && $$('button', m); if (!m) return false; if (['Enter', ' '].includes(e.key) && m.contains(document.activeElement)) return true; e.preventDefault(); const i = L.indexOf(document.activeElement); if (e.key === 'Escape' || e.key === 'Tab') noMenu(); else if (e.key === 'ArrowDown') L[(i + 1) % L.length].focus(); else if (e.key === 'ArrowUp') L[(i < 1 ? L.length : i) - 1].focus(); return true;
+}
+addEventListener('pointerdown', e => { if (!e.target.closest?.('.menu')) noMenu(); }, true); addEventListener('blur', noMenu); addEventListener('wheel', noMenu, { passive: true });
+const folderMenu = g => [S.view !== 'group' && S.view !== 'sort' && g.n && [tr('Open'), () => open(g), 'ex'], g.n && [FINDER(), () => act.places(g), 'dir'], [tr('Rename'), () => act.rename(g), 'pen'], groups.length > 1 && [tr('Merge with another folder'), () => act.merge(g), 'mrg'], [tr('Moving files'), act.real, 'mv'], [tr('Delete folder'), () => act.unfolder(g), 't', 1]];
+function fileMenu(q) { // What can be done with one file, depending on the screen
+  const p = q.ref || q, v = S.view, s = spot1(p), bin = !!p.bin, sorting = v === 'sort'; return [peer1(p) && [tr('Enlarge'), () => enlarge(q), 'ex'], s && [tr('Open file location'), () => act.where(s.f), 'dir'], !p.lost && !p.sp[0].c && p.kind !== 'memo' && [tr('Open in another app'), () => openIn(p), 'r'],
+    (v === 'all' || v === 'src') && !p.g && [tr('Sort from this file'), () => sort(null, p), 'ar'], spread() && v !== 'one' && [tr('Select'), () => picks(q), 'ck'], bin && [tr('Put back|Undo', 1), () => act.unbin([p]), 'u'], p.left > 0 && !bin && [tr('Move back to files to sort'), () => act.unleave([p]), 'u'],
+    !sorting && !bin && [p.g ? tr('Change folder') : tr('Add to folder'), () => act.folders([p]), 'g'], v === 'group' && [tr('Remove from folder'), () => act.takeout([q]), 'x'], !sorting && !bin && [tr('Delete'), () => toss([p]), 't', 1]];
+}
+addEventListener('contextmenu', e => { // Right-click on a folder or a file
+  if (e.target !== cv || $('.sheet', stage) || S.tour || S.burst || S.view === 'first' || WIN && e.clientY < 72) return; const q = pos(e), m = markAt(q.x, q.y); if (m) return m.src || m === spare ? null : menu(folderMenu(m), q); const p = pickAt(q.x, q.y); if (p && !(S.view === 'sort' && !(p.oi === 0 || p.bx || p.skip < 0))) menu(fileMenu(p), q);
+});
+
+/* ---------- Selecting several files ---------- */
+// S.many: whether files are being selected in an open list, S.sel: the selected ones, S.last: where a range starts
+function picks(q, range) { change(() => { if (!S.many) { S.many = true; S.sel = new Set(); S.last = null; } if (q) { const a = S.list.indexOf(S.last), b = S.list.indexOf(q); if (range && a >= 0) S.list.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(p => S.sel.add(p)); else { S.sel.has(q) ? S.sel.delete(q) : S.sel.add(q); S.last = q; } } S.hovp = null; draw(); }, { dur: 200, e: outQ }); }
+const heft = L => L.reduce((a, p) => a + weight(p.ref || p), 0);
+function pickBar() { // The top and bottom of the screen while selecting
+  const L = picked(), n = count1(L.map(p => p.ref || p)), v = S.view, off = !n; return round('pickoff', tr('Cancel'), 'x', ' back', 'Esc') + head(n ? tr('{0} selected', num1(n)) : tr('No files selected'), n ? bytes(heft(L)) : '', ' big') + `<div class="acts">${btn('pickall', L.length === S.list.length ? tr('Deselect all') : tr('Select all'))}</div>`
+    + tub(v === 'bin' ? btn('unbin', tr('Put back|Undo', 1), 0, off) + btn('erase', n ? tr('Delete {0} file|Delete {0} files', num1(n)) : tr('Delete'), 1, off || !L.some(able), 't', ' red') : (v === 'group' ? btn('takeout', tr('Remove from folder'), 0, off) : v === 'left' ? btn('unleave', tr('Move back to files to sort'), 0, off) : '') + btn('trash', tr('Delete'), 0, off, 't', ' red') + btn('folders', v === 'group' ? tr('Change folder') : tr('Add to folder'), 1, off), ' slim');
+}
+Object.assign(act, { pickon() { picks(); }, pickoff() { change(() => { S.many = false; S.sel = new Set(); draw(); }, { dur: 200, e: outQ }); }, pickall() { change(() => { S.many = true; S.sel = S.sel.size === S.list.length ? new Set() : new Set(S.list); draw(); }, { dur: 200, e: outQ }); }, more() { const b = $('[data-do=more]', ui); if (b && S.g) menu(folderMenu(S.g), b); } });
+
+/* ---------- Changing which folders files are in ---------- */
+function rehome(b, ids, at) { // Puts a file in exactly these folders. Its place in the ones it stays in doesn't change.
+  const was = new Map([[b.g, b.seq], ...(b.refs || []).map(q => [q.g, q])]), keep = homes(b).filter(id => ids.includes(id)), L = [...new Set([...keep, ...ids])]; b.g = L[0] ?? null; b.seq = L.length ? (was.get(L[0])?.seq ?? was.get(L[0]) ?? ++S.seq) : 0; b.refs = L.length > 1 ? L.slice(1).map(id => (was.get(id)?.ref ? was.get(id) : pair(b, id, ++S.seq, at))) : null; if (b.g) { b.left = 0; b.skip = 0; }
+}
+function refiles(L, to, say, made, what = tr('Change folder')) { // The same for several files. to: the new folders of a file, made: a folder created for this
+  L = [...new Set(L.map(p => p.ref || p))]; hush(); const undo = snap(L), at = new Map(L.map(p => [p, p.cur])); back1(() => { undo(); if (made) unmake(made.id); }, what, L);
+  change(() => { L.forEach(p => rehome(p, to(p), at.get(p))); S.many = false; S.sel = new Set(); index(); if (S.view === 'group' && !S.g.n || S.view === 'left' && !S.nl) return home(); relist(); draw(); }, { dur: 620 }); toast(say);
+}
+act.takeout = L => { L = L || picked(); const g = S.g; if (L.length) refiles(L, p => homes(p).filter(id => id !== g.id), L.length > 1 ? tr('Removed {1} from {0}', brief(g.name), num1(L.length)) : tr('Removed from {0}', brief(g.name)), null, tr('Remove from folder')); };
+function found1(name) { const g = mark({ id: newId(), name, m: [], n: 0 }); groups.push(g); byId[g.id] = g; later1(); return g; }
+const intoOne = (L, g, made) => { const at = S.view === 'group' ? S.g.id : null; refiles(L, p => (at ? [...homes(p).filter(id => id !== at), g.id] : [g.id]), L.length > 1 ? tr('Added {1} to {0}', brief(g.name), num1(L.length)) : tr('Added to {0}', brief(g.name)), made); };
+const named = (L, value = '') => naming({ title: tr('New folder'), ok: tr('Create and add'), value, tips: hints(L[0]), done: (name, old) => { const g = old || found1(name); intoOne(L, g, old ? null : g); } });
+
+/* ---------- Naming a folder ---------- */
+const hints = p => { const q = p.ref || p; return [...new Set([made0(S.g) && S.g.name, q.dir, ym(q.t)])].filter(t => t && t.length < 25 && !groups.some(g => g.name === t)).slice(0, 3); };
+const nestSay = name => (S.real.size ? tr('Created in {0} when you move files', [B.root, name ? dirName(name) : ''].filter(Boolean).join(SEP())) : WIN ? tr('This folder is only in Keepskip. It doesn’t appear in File Explorer.') : tr('This folder is only in Keepskip. It doesn’t appear in Finder.'));
+function naming({ title, ok, value = '', tips = [], low, self, same = tr('Add to existing folder'), done }) { // low: sits at the bottom, so the file stays visible. self: the folder being renamed, same: the button if another folder already has the name.
+  const e = document.createElement('div'); e.className = `sheet name1${low ? ' low1' : ''}`; e.innerHTML = `<form role="dialog" aria-label="${esc(title)}"><h2>${esc(title)}</h2><button type="button" class="rnd shut" aria-label="${tr('Close')}">${ic('x')}</button><div class="nm1"><input placeholder="${tr('Folder name')}" aria-label="${tr('Folder name')}" maxlength="24" autocomplete="off" spellcheck="false"><button class="btn pri" disabled></button></div>${tips.length ? `<div class="chips">${tips.map(t => `<button type="button" data-idea>${esc(t)}</button>`).join('')}</div>` : ''}<p class="say cut"></p></form>`;
+  const f = $('form', e), i = $('input', e), b = $('.pri', e), say = $('.say', e), twin = () => groups.find(g => g !== self && g.name === i.value.trim()), show = () => { const n = i.value.trim(), t = twin() ? same : ok; if (b.textContent !== t) b.textContent = t; b.disabled = !n || !!self && n === self.name; say.textContent = say.title = nestSay(n); }; e.remove = () => { Element.prototype.remove.call(e); dirty = 3; }; i.value = value; show(); stage.append(e); dirty = 3; i.addEventListener('input', show);
+  e.addEventListener('click', x => { if (x.target === e || x.target.closest('.shut')) return e.remove(); if (x.target.closest('[data-idea]')) { i.value = x.target.closest('[data-idea]').textContent; show(); i.focus(); } }); f.addEventListener('submit', x => { x.preventDefault(); const name = i.value.trim(); if (!name || b.disabled) return; const old = twin(); e.remove(); done(name, old); }); i.focus(); i.select();
+}
+
+/* ---------- Renaming, merging and deleting folders ---------- */
+function regroup(L, say, what, fn) { // Changes folders themselves. Undo brings back their names, order and files.
+  hush(); const was = groups.map(g => [g, g.name]), undo = snap(L), at = S.view === 'group' ? S.g : null, back2 = () => { groups.filter(g => !was.some(w => w[0] === g)).forEach(g => { g.el.remove(); delete byId[g.id]; }); groups.splice(0, groups.length, ...was.map(w => w[0])); was.forEach(([g, name]) => { if (g.name !== name) saved.delete(g.id); g.name = name; byId[g.id] = g; if (!g.el.isConnected) { tags.append(g.el); g.geo = g.gf = null; g.la = 0; } }); undo(); later1(); };
+  keep1(() => change(() => { back2(); if (at && S.view === 'group') S.g = at; put2(L); }, { dur: 620 }), what, L.length ? L : undefined); change(() => { fn(); S.many = false; index(); if (S.view === 'group' && !byId[S.g.id]) return home(); if (S.view === 'sort') aim(); relist(); draw(); }, { dur: 620 }); later1(); toast(say);
+}
+const inside = g => items.filter(p => !p.gone && homes(p).includes(g.id)), drop2 = g => { groups.splice(groups.indexOf(g), 1); delete byId[g.id]; g.el.remove(); };
+function mergeIn(g, h) { regroup(inside(g), tr('Merged {0} into {1}', brief(g.name), brief(h.name)), tr('Merge folders'), () => { inside(g).sort((a, b) => a.seq - b.seq).forEach(p => rehome(p, homes(p).map(id => (id === g.id ? h.id : id)), p.cur)); drop2(g); if (S.view === 'group') S.g = h; }); }
+Object.assign(act, {
+  rename(g = S.g) { naming({ title: tr('Rename folder'), ok: tr('Rename'), same: tr('Merge'), value: g.name, self: g, done: (name, old) => (old ? mergeIn(g, old) : regroup([], tr('Folder renamed'), tr('Rename folder'), () => { g.name = name; saved.delete(g.id); })) }); },
+  merge(g = S.g) { const L = groups.filter(h => h !== g), e = sheet('', tr('Merge {0} with', esc(g.name)), `<p class="say">${tr('All files move to the folder you choose, and {0} is removed', esc(g.name))}</p><div class="grid">${L.map(h => `<button data-to="${h.id}">${fold1(h)}<b>${esc(h.name)}</b><i>${num1(h.n)}</i></button>`).join('')}</div>`); e.addEventListener('click', x => { const b = x.target.closest('[data-to]'); if (b) { e.remove(); mergeIn(g, byId[b.dataset.to]); } }); },
+  async unfolder(g = S.g) {
+    const L = inside(g), d = dirName(g.name).toLowerCase(), out = L.reduce((a, p) => a + (p.sp.some(s => inRoot(s) && s.d.toLowerCase() === d) ? 1 : 0), 0), only = L.filter(p => !p.bin && homes(p).length < 2).length; if (g.n && !await ask(tr('Delete {0}', esc(g.name)), [only ? tr('The {0} file inside isn’t deleted. It goes back to files to sort.|The {0} files inside aren’t deleted. They go back to files to sort.', num1(only)) : tr('The files inside aren’t deleted. They stay in their other folders.'), out ? tr('{0} file already moved stays in {1}.|{0} files already moved stay in {1}.', num1(out), esc(goTo(g))) : ''].filter(Boolean).join(' '), tr('Delete folder'))) return;
+    regroup(L, tr('Folder deleted'), tr('Delete folder'), () => { L.forEach(p => { rehome(p, homes(p).filter(id => id !== g.id)); }); drop2(g); if (S.view === 'sort') S.q.push(...L.filter(p => !p.g && !p.bin && (!S.src || p.sp[0].s === S.src))); });
+  },
+});
+
+/* ---------- Where the files in a folder come from ---------- */
+function roots(g) { // The original folders of what's in a folder: { s source, d path, n files }, most files first
+  const by = new Map(); g.m.forEach(q => { const s = spot1(q.ref || q); if (!s) return; const k = dirAt(s), o = by.get(k); o ? o.n++ : by.set(k, { s: s.s, d: s.d, n: 1 }); }); return [...by.values()].sort((a, b) => b.n - a.n);
+}
+const rootBtn = g => { const L = roots(g), l = L[0] && legs(L[0]), z = l?.length > 1 ? l.pop() : ''; return !L.length ? '' : `<button class="pa" data-do="places" data-tip="${L.length > 1 ? tr('Original folders') : FINDER()}">${ic('dir')}${L.length > 1 ? `<span>${tr('{0} original folder|{0} original folders', num1(L.length))}</span>` : `<span class="cut">${esc(l.join(' › '))}</span>${z ? `<span class="cut z">${esc(`› ${z}`)}</span>` : ''}`}</button>`; };
+const unfold1 = async o => { try { S.told = await call('unfold', { source: o.s, dir: o.d }); } catch (e) { toast(e === 'gone' ? tr('Folder not found') : tr('Couldn’t open the folder'), true); } };
+act.places = (g = S.g) => {
+  const L = roots(g); if (!L.length) return toast(tr('The original folder isn’t connected'), true); if (L.length === 1) return unfold1(L[0]);
+  const e = sheet('from1', tr('Original folders'), `<p class="say">${tr('The files in {0} are in these folders', esc(g.name))}</p><ul>${L.map((o, i) => { const l = legs(o); return `<li><button class="row" data-i="${i}">${ic('dir')}<span><b class="cut">${esc(l.at(-1))}</b>${l.length > 1 ? `<i class="cut">${esc(l.join(` ${SEP()} `))}</i>` : ''}</span><u>${tr('{0} file|{0} files', num1(o.n))}</u></button></li>`; }).join('')}</ul>${S.real.size ? '' : `<p class="say">${WIN ? tr('To collect them in one folder in File Explorer, turn on moving files.') : tr('To collect them in one folder in Finder, turn on moving files.')}</p><div class="two"><button class="btn" data-real>${tr('Move settings')}</button></div>`}`);
+  e.addEventListener('click', x => { const b = x.target.closest('button'), d = b?.dataset; if (d?.i) unfold1(L[+d.i]); else if (d?.real != null) { e.remove(); act.real(); } });
+};
+
+/* ---------- Files left as they are ---------- */
+const stays = L => { L.forEach(p => { p.left = ++S.seq; p.skip = 0; }); };
+Object.assign(act, {
+  rest() { // Only skipped files are left: look at them again, or leave them where they are
+    const L = S.q.filter(p => p.skip > 0), n = L.length; if (!n) return; hush(); const e = sheet('fate', tr('{0} skipped file left|{0} skipped files left', num1(n)), `<p class="say">${tr('Everything else is sorted. You can go through the skipped files again, or leave them as they are without sorting. Files left as they are can be brought back from the home screen.')}</p>${strip(L)}<div class="two"><button class="btn" data-stay>${tr('Leave as they are')}</button><button class="btn pri" data-again>${tr('Go through them again')}</button></div>`);
+    e.addEventListener('click', x => { const d = x.target.closest('button')?.dataset; if (d?.again != null) { e.remove(); change(() => { renewed(L); aim(); draw(); }, { dur: 520 }); } else if (d?.stay != null) { e.remove(); const undo = snap(L); back1(undo, tr('Leave as they are'), L); change(() => { stays(L); S.q = S.q.filter(p => !p.left); index(); aim(); draw(); }, { dur: 520 }); toast(tr('Left {0} file as it is|Left {0} files as they are', num1(n))); leave(500); } });
+  },
+  left() { hush(); S.back = 'left'; change(() => { S.view = 'left'; S.scroll = 0; S.hov = S.hovp = null; relist(); draw(); }, { dur: 700 }); },
+  unleave(L) { L = (L || (S.many ? picked() : S.list)).map(p => p.ref || p); if (!L.length) return; hush(); const undo = snap(L); back1(undo, tr('Move back to files to sort'), L); change(() => { L.forEach(p => { p.left = 0; }); S.many = false; S.sel = new Set(); index(); if (S.view === 'one') S.view = S.back; if (S.view === 'left' && !S.nl) return home(); relist(); draw(); }, { dur: 640 }); toast(tr('Moved {0} file back|Moved {0} files back', num1(L.length))); },
+});
+const renewed = L => { if (L.length) { snap(L); L.forEach(p => { p.skip = 0; }); } }; // Takes the skip marks off
+
+/* ---------- Similar photos ---------- */
+const rapid = L => L?.length > 2 && L.map(p => p.t).sort((a, b) => a - b).every((t, i, A) => !i || t - A[i - 1] <= 1000), SET = L => (rapid(L) ? tr('Bursts') : tr('Similar photos')), setOf = p => (rapid(p.shots) ? tr('burst of {0}', p.shots.length) : tr('{0} similar photos', p.shots.length)); // rapid: taken in one press of the shutter
+let mateL = [], mateT = 0;
+async function mates(again) { if (OPT.alike !== '1' || !S.open) return; const L = await call('alike', { again: !!again }).catch(() => []); mateL.push(...L); mateUp(); }
+function mateUp(now1) { // Groups them while the home screen is idle, or right before sorting starts
+  clearTimeout(mateT); if (!mateL.length || OPT.alike !== '1') return; if (!now1 && !calm()) { mateT = setTimeout(mateUp, 2500); return; } const L = mateL; mateL = []; let n = 0;
+  for (const ids of L) { const M = ids.map(id => byItem.get(id)).filter(p => p && alive(p) && !p.g && !p.left && !p.skip && !p.shots); if (M.length < 2) continue; M.sort((a, b) => a.t - b.t || a.id - b.id); M[0].shots = M; M.slice(1).forEach(p => { p.lead = M[0]; }); M.forEach(p => touched.add(p)); n++; } if (!n) return; steps++; later1(); if (now1) return; change(() => { sift(); index(); draw(); }, { dur: 620 });
+}
+function unmate() { // Turned off in Settings: photos that weren't sorted yet stand on their own again
+  mateL = []; const L = items.filter(p => p.shots?.length > 1 && !p.g && !p.bin && !p.left && !p.gone && !rapid(p.shots)); if (!L.length) return; L.forEach(p => { const M = p.shots; M.forEach(q => { q.lead = null; q.shots = null; touched.add(q); }); }); steps++; later1(); sift(); index(); if (S.view === 'sort') { S.q = line2(); aim(); } relist(); draw();
+}

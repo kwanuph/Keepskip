@@ -1,14 +1,17 @@
 //! The index. Nothing is ever written to the originals, only to this one file.
 
 use crate::scan::{self, Found, Meta, Walk};
-use crate::{Keep, guard, notes, os};
+use crate::{Keep, guard, notes, os, pics};
 use rayon::prelude::*;
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
 pub const TABLES: &str = "
 create table if not exists source (id integer primary key, path text not null unique, name text not null, root integer not null default 0);
@@ -19,6 +22,7 @@ create table if not exists file (
   twin integer, mate integer, lead integer,
   bin integer not null default 0, later integer not null default 0, hide integer not null default 0);
 create index if not exists file_size on file (size);
+create index if not exists file_hash on file (hash) where hash is not null;
 create index if not exists file_twin on file (twin) where twin is not null;
 create index if not exists file_mate on file (mate) where mate is not null;
 create index if not exists file_lead on file (lead) where lead is not null;
@@ -38,13 +42,14 @@ const ASIDE: &str = "
 create table aside (path text primary key, source integer not null, why text not null);
 update file set hide = 2 where hide = 0 and kind in ('photo', 'shot') and w between 1 and 128 and h between 1 and 128 and id not in (select file from member);
 ";
-// edit: when a note was edited, title: shown instead of the file name, part: which of several notes in one place, rule: the rules it was read with, vault: an Obsidian vault inside the source, aside: a folder left out because a program or project uses it, hide: 1 if removed from Keepskip by hand, 2 if it's only an icon
+// edit: when a note was edited, title: shown instead of the file name, part: which of several notes in one place, rule: the rules it was read with, vault: an Obsidian vault inside the source, aside: a folder left out because a program or project uses it, look: what a photo looks like in 64 bits, for finding similar shots, hide: 1 if removed from Keepskip by hand, 2 if it's only an icon
+// member: folder 0 holds files the user chose to leave as they are
 // twin: the lead of identical files, mate: the lead of files that travel together (Live Photo video, RAW), lead: the lead of a burst
 
 /// Raise this when we start reading something new from files. Files already indexed are read again next time.
 const RULE: i64 = 2;
 /// Layout of the index file
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
 pub fn open(path: &Path) -> Sql<Connection> {
     let mut db = Connection::open(path)?;
@@ -56,7 +61,10 @@ pub fn open(path: &Path) -> Sql<Connection> {
         if was < 2 {
             tx.execute_batch(MORE)?;
         }
-        tx.execute_batch(ASIDE)?;
+        if was < 3 {
+            tx.execute_batch(ASIDE)?;
+        }
+        tx.execute_batch("alter table file add column look integer")?;
         tx.pragma_update(None, "user_version", VERSION)?;
     }
     tx.commit()?;
@@ -81,7 +89,7 @@ const KEPT: [&str; 8] = ["source", "file", "folder", "member", "job", "setting",
 
 /// Copies the index into one file. It's named only once complete, so stopping halfway leaves the previous backup intact.
 pub fn backup(keep: &Keep, to: &Path) -> Result<(), String> {
-    let _busy = keep.reading.try_lock().map_err(|_| "busy")?;
+    let _one = keep.turn();
     let tmp = to.with_extension("keepskip-part");
     let _ = fs::remove_file(&tmp);
     let made = keep.db.lock().unwrap().execute("vacuum into ?", [tmp.to_str().ok_or("off")?]).map_err(|e| e.to_string()).and_then(|_| fs::rename(&tmp, to).map_err(|e| e.to_string()));
@@ -93,7 +101,7 @@ pub fn backup(keep: &Keep, to: &Path) -> Result<(), String> {
 
 /// Restores a backup. Works from a copy and keeps settings that only suit this computer, like the window size.
 pub fn restore(keep: &Keep, from: &Path) -> Result<(), String> {
-    let _busy = keep.reading.try_lock().map_err(|_| "busy")?;
+    let _one = keep.turn();
     let text = |e: rusqlite::Error| e.to_string();
     let mut db = keep.db.lock().unwrap();
     let tmp = PathBuf::from(db.path().ok_or("off")?).with_extension("restore");
@@ -128,7 +136,7 @@ pub fn restore(keep: &Keep, from: &Path) -> Result<(), String> {
     }
     if done.is_ok() {
         // File ids now point to different files, so the thumbnails have to be rebuilt
-        crate::pics::sweep(&keep.cache);
+        pics::sweep(&keep.cache);
         keep.nobin.lock().unwrap().clear();
     }
     done
@@ -368,8 +376,9 @@ fn entries(keep: &Keep, app: &str) -> Result<Vec<Found>, String> {
     Ok(list.into_iter().map(|n| Found { path: format!("{app}|{}", n.key), size: n.body.len() as i64, mtime: n.edit, born: n.made, kind: "memo", cloud: false, note: Some(n) }).collect())
 }
 
-/// Reads one source and brings the index up to date with new, changed and missing files
-pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> Result<Read, String> {
+/// Reads one source and brings the index up to date with new, changed and missing files. `tell` gets the step (0 looking through folders, 1 reading new files, 2 comparing files of the same size), how many so far, out of how many if known, and how much of the step is done.
+/// A `quiet` read returns "later" as soon as a delete or move is waiting.
+pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usize, f64) + Sync)) -> Result<Read, String> {
     let _one = keep.reading.lock().unwrap(); // Don't read two folders at once
     let fail = |e: rusqlite::Error| e.to_string();
     let (root, other, known, want) = {
@@ -391,17 +400,19 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
         return Err("app".into());
     }
     keep.stop.store(false, Ordering::Relaxed);
-    let stop = || keep.stop.load(Ordering::Relaxed);
-    let mut told = 0;
-    let walk = if let Some(a) = app { Walk { files: entries(keep, a)?, ..Default::default() } } else { scan::walk(&root, &other, &|k| want.contains(k), &mut |n| {
-        if n >= told + 100 {
-            told = n;
-            tell(n, 0);
+    let yields = || quiet && keep.wait.load(Ordering::SeqCst) > 0;
+    let stop = || keep.stop.load(Ordering::Relaxed) || yields();
+    let ended = || if yields() { "later" } else { "stop" };
+    let told = Mutex::new(Instant::now());
+    let due = || told.try_lock().is_ok_and(|mut t| t.elapsed().as_millis() > 80 && { *t = Instant::now(); true });
+    let walk = if let Some(a) = app { Walk { files: entries(keep, a)?, ..Default::default() } } else { scan::walk(&root, &other, &|k| want.contains(k), &mut |n, done| {
+        if due() {
+            tell(0, n, 0, done);
         }
         !stop()
     }).map_err(|e| match e.kind() {
         std::io::ErrorKind::PermissionDenied => "denied",
-        std::io::ErrorKind::Interrupted => "stop",
+        std::io::ErrorKind::Interrupted => ended(),
         _ => "off",
     })? };
 
@@ -459,13 +470,13 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
         }
         let m = scan::meta(f);
         let k = n.fetch_add(1, Ordering::Relaxed) + 1;
-        if k.is_multiple_of(50) || k == all {
-            tell(k, all);
+        if k == all || due() {
+            tell(1, k, all, k as f64 / all as f64);
         }
         m
     }).collect();
     if stop() {
-        return Err("stop".into());
+        return Err(ended().into());
     }
 
     let mut db = keep.db.lock().unwrap();
@@ -490,7 +501,7 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
         let mut lost = 0;
         for r in &owned {
             remove(&tx, r.id)?;
-            crate::pics::forget(&keep.cache, r.id, r.mtime);
+            pics::forget(&keep.cache, r.id, r.mtime);
             lost += 1;
         }
         let (mut ids, mut fresh) = (Vec::new(), 0);
@@ -512,12 +523,12 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
             }
         }
         for (_, r) in &gone {
-            let kept: bool = tx.query_row("select exists (select 1 from member where file = ?1) and not exists (select 1 from file where twin = ?1)", [r.id], |r| r.get(0))?;
+            let kept: bool = tx.query_row("select exists (select 1 from member where file = ?1 and folder <> 0) and not exists (select 1 from file where twin = ?1)", [r.id], |r| r.get(0))?;
             if kept {
                 tx.execute("update file set lost = 1 where id = ?", [r.id])?; // Report the ones in folders whose originals are gone
             } else {
                 remove(&tx, r.id)?;
-                crate::pics::forget(&keep.cache, r.id, r.mtime);
+                pics::forget(&keep.cache, r.id, r.mtime);
             }
             lost += 1;
         }
@@ -527,7 +538,11 @@ pub fn read(keep: &Keep, source: i64, tell: &(dyn Fn(usize, usize) + Sync)) -> R
     };
     let out = write().map_err(fail)?;
     drop(db);
-    twins(keep).map_err(fail)?;
+    twins(keep, &yields, &|k, all, done| {
+        if done >= 1. || due() {
+            tell(2, k, all, done);
+        }
+    }).map_err(fail)?;
     Ok(out)
 }
 
@@ -629,17 +644,97 @@ fn pair(db: &Connection, ids: &[i64]) -> Sql<()> {
     Ok(())
 }
 
-/// Compares files of equal size and merges the ones that are identical
-fn twins(keep: &Keep) -> Sql<()> {
-    let todo: Vec<(i64, String)> = {
+/* ---------- Similar shots ---------- */
+
+struct Shot {
+    id: i64,
+    path: PathBuf,
+    mtime: i64,
+    t: i64,
+    size: (i64, i64),
+    look: Option<i64>,
+}
+
+/// How far apart two shots can be, in milliseconds
+const APART: i64 = 60_000;
+
+/// Finds photos taken one after another in the same folder that look alike and haven't been sorted yet. Returns the ids of each group, first shot first. Nothing is grouped here; the page does that.
+/// Each photo is looked at once, so only groups with a newly read photo come back unless `again`.
+pub fn alike(keep: &Keep, again: bool) -> Result<Vec<Vec<i64>>, String> {
+    let fail = |e: rusqlite::Error| e.to_string();
+    let mut runs: Vec<Vec<Shot>> = Vec::new();
+    {
         let db = keep.db.lock().unwrap();
-        db.prepare("select id, path from file where hash is null and cloud = 0 and lost = 0 and hide = 0 and mate is null and part is null and size in (select size from file where cloud = 0 and lost = 0 and hide = 0 and mate is null and part is null group by size having count(*) > 1)")?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?
+        let mut l = db.prepare("select id, path, mtime, t, w, h, look from file f where kind = 'photo' and exact = 1 and w > 0 and cloud = 0 and lost = 0 and hide = 0 and bin = 0 and twin is null and mate is null and lead is null
+             and not exists (select 1 from member where file = f.id) and not exists (select 1 from file where lead = f.id)").map_err(fail)?
+            .query_map([], |r| Ok(Shot { id: r.get(0)?, path: PathBuf::from(r.get::<_, String>(1)?), mtime: r.get(2)?, t: r.get(3)?, size: (r.get(4)?, r.get(5)?), look: r.get(6)? })).map_err(fail)?.collect::<Sql<Vec<_>>>().map_err(fail)?;
+        l.sort_by(|a, b| (a.path.parent(), a.t, &a.path).cmp(&(b.path.parent(), b.t, &b.path)));
+        for s in l {
+            match runs.last_mut().and_then(|r| r.last()) {
+                Some(p) if p.path.parent() == s.path.parent() && s.t - p.t <= APART && p.size == s.size => runs.last_mut().unwrap().push(s),
+                _ => runs.push(vec![s]),
+            }
+        }
+    }
+    runs.retain(|r| r.len() > 1 && (again || r.iter().any(|s| s.look.is_none())));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut todo = 0;
+    for s in runs.iter().flatten().filter(|s| s.look.is_none()) {
+        let (tx, cache, id, mtime, path) = (tx.clone(), keep.cache.clone(), s.id, s.mtime, s.path.clone());
+        todo += 1;
+        keep.pool.run(move || {
+            let _ = tx.send((id, pics::small(&cache, id, mtime, &path, false).ok().and_then(|b| pics::gist(&b))));
+        });
+    }
+    drop(tx);
+    let new: HashMap<i64, i64> = rx.iter().take(todo).filter_map(|(id, g)| Some((id, g?))).collect();
+    {
+        let mut db = keep.db.lock().unwrap();
+        let tx = db.transaction().map_err(fail)?;
+        for (id, g) in &new {
+            tx.execute("update file set look = ? where id = ?", [g, id]).map_err(fail)?;
+        }
+        tx.commit().map_err(fail)?;
+    }
+    let mut out = Vec::new();
+    for r in runs {
+        let l: Vec<(&Shot, i64)> = r.iter().filter_map(|s| Some((s, s.look.or_else(|| new.get(&s.id).copied())?))).collect();
+        let far = |a: i64, b: i64| (a ^ b).count_ones();
+        for g in l.chunk_by(|(a, x), (b, y)| far(*x, *y) <= if b.t - a.t <= 10_000 { 12 } else { 8 }) {
+            // A long run can drift, so everything also has to resemble the first shot
+            let g: Vec<_> = g.iter().take_while(|(_, y)| far(g[0].1, *y) <= 16).map(|x| x.0).collect();
+            if g.len() > 1 && (again || g.iter().any(|s| s.look.is_none())) {
+                out.push(g.iter().map(|s| s.id).collect());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Compares files of equal size and merges the ones that are identical. Whatever is left when `stop` says so is compared at the next read.
+fn twins(keep: &Keep, stop: &(dyn Fn() -> bool + Sync), tell: &(dyn Fn(usize, usize, f64) + Sync)) -> Sql<()> {
+    let todo: Vec<(i64, String, i64)> = {
+        let db = keep.db.lock().unwrap();
+        db.prepare("select id, path, size from file where hash is null and cloud = 0 and lost = 0 and hide = 0 and mate is null and part is null and size in (select size from file where cloud = 0 and lost = 0 and hide = 0 and mate is null and part is null group by size having count(*) > 1)")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Sql<_>>()?
     };
-    let sums: Vec<(i64, String)> = todo.par_iter().filter_map(|(id, p)| Some((*id, sum(Path::new(p))?))).collect();
-    let mut db = keep.db.lock().unwrap();
+    let (whole, read, n) = (todo.iter().map(|f| f.2).sum::<i64>().max(1), AtomicUsize::new(0), AtomicUsize::new(0));
+    let sums: Vec<(i64, String)> = todo.par_iter().filter_map(|(id, p, size)| {
+        let sum = sum_until(Path::new(p), stop);
+        let so_far = read.fetch_add(*size as usize, Ordering::Relaxed) + *size as usize;
+        tell(n.fetch_add(1, Ordering::Relaxed) + 1, todo.len(), so_far as f64 / whole as f64);
+        Some((*id, sum?))
+    }).collect();
+    // A few at a time, so choices made in the meantime can be saved
+    for some in sums.chunks(500) {
+        join(&mut keep.db.lock().unwrap(), some)?;
+    }
+    Ok(())
+}
+
+fn join(db: &mut Connection, sums: &[(i64, String)]) -> Sql<()> {
     let tx = db.transaction()?;
-    for (id, h) in &sums {
+    for (id, h) in sums {
         tx.execute("update file set hash = ? where id = ?", params![h, id])?;
         let main: Option<i64> = tx.query_row("select min(id) from file where hash = ? and twin is null and mate is null and lost = 0 and hide = 0 and id <> ?", params![h, id], |r| r.get(0))?;
         // The one with choices already made leads. A newly found file has none.
@@ -655,7 +750,18 @@ fn twins(keep: &Keep) -> Sql<()> {
 }
 
 pub fn sum(p: &Path) -> Option<String> {
-    let mut h = blake3::Hasher::new();
-    h.update_reader(File::open(p).ok()?).ok()?;
-    Some(h.finalize().to_hex().to_string())
+    sum_until(p, &|| false)
+}
+
+fn sum_until(p: &Path, stop: &dyn Fn() -> bool) -> Option<String> {
+    let (mut h, mut f, mut b) = (blake3::Hasher::new(), File::open(p).ok()?, vec![0; 1 << 18]);
+    loop {
+        if stop() {
+            return None;
+        }
+        match f.read(&mut b).ok()? {
+            0 => return Some(h.finalize().to_hex().to_string()),
+            n => h.update(&b[..n]),
+        };
+    }
 }

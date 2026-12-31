@@ -12,7 +12,7 @@
     "withGlobalTauri": true,
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob: ks: http://ks.localhost; media-src ks: http://ks.localhost; connect-src 'self' ipc: http://ipc.localhost ks: http://ks.localhost; style-src 'self' 'unsafe-inline'; font-src 'self'"
+      "csp": "default-src 'self'; img-src 'self' data: blob: ks: http://ks.localhost; media-src ks: http://ks.localhost; connect-src 'self' https://api.github.com ipc: http://ipc.localhost ks: http://ks.localhost; style-src 'self' 'unsafe-inline'; font-src 'self'"
     }
   },
   "bundle": {

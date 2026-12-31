@@ -26,6 +26,8 @@ struct Node {
     sum: [u32; 6],
     /// Whether this is worth sorting rather than an icon that came with a program
     good: [u32; 6],
+    /// This folder's part of the whole search, from 0 to 1
+    part: f64,
 }
 
 fn low(p: &Path) -> String {
@@ -33,25 +35,29 @@ fn low(p: &Path) -> String {
 }
 
 /// Walks `roots` and returns folders that hold files of the chosen kinds. `skip` is already in the list.
+/// `go` gets the number of folders checked and how much of the search is done, from 0 to 1. Nobody knows how many folders there are, so each one counts as an equal part of the folder it's in.
 /// `open` covers places too broad to pick whole, like a drive or the home folder, so results are split into the folders below. `steam` is where Steam is installed.
-pub fn look(roots: &[PathBuf], open: &[PathBuf], skip: &[PathBuf], kinds: &[String], steam: Option<PathBuf>, go: &mut dyn FnMut(usize) -> bool) -> Option<Vec<Place>> {
+pub fn look(roots: &[PathBuf], open: &[PathBuf], skip: &[PathBuf], kinds: &[String], steam: Option<PathBuf>, go: &mut dyn FnMut(usize, f64) -> bool) -> Option<Vec<Place>> {
     let skip: HashSet<String> = skip.iter().map(|p| low(p)).collect();
     let open: HashSet<String> = open.iter().map(|p| low(p)).collect();
     let want: Vec<bool> = KINDS.iter().map(|k| kinds.iter().any(|w| w == k)).collect();
     let mut seen = HashSet::new();
-    let (mut out, mut steam, mut count) = (Vec::new(), Vec::from_iter(steam), 0);
-    for root in roots {
+    let (mut out, mut steam, mut count, mut done) = (Vec::new(), Vec::from_iter(steam), 0, 0.);
+    let each = 1. / roots.len().max(1) as f64;
+    for (nth, root) in roots.iter().enumerate() {
+        done = f64::max(done, nth as f64 * each);
         if skip.contains(&low(root)) || !seen.insert(low(root)) {
             continue;
         }
-        let mut all = vec![Node { path: root.clone(), up: 0, own: [0; 6], sum: [0; 6], good: [0; 6] }];
+        let mut all = vec![Node { path: root.clone(), up: 0, own: [0; 6], sum: [0; 6], good: [0; 6], part: each }];
         let mut todo = vec![0];
         while let Some(at) = todo.pop() {
             count += 1;
-            if !go(count) {
+            if !go(count, done) {
                 return None;
             }
-            let dir = all[at].path.clone();
+            let (dir, part, from) = (all[at].path.clone(), all[at].part, all.len());
+            done += part;
             let Ok(list) = fs::read_dir(&dir) else { continue };
             let list: Vec<_> = list.flatten().filter_map(|e| Some((e.file_name().to_str()?.to_lowercase(), e))).collect();
             if at > 0 && list.iter().any(|(n, _)| n == ".obsidian") {
@@ -75,7 +81,7 @@ pub fn look(roots: &[PathBuf], open: &[PathBuf], skip: &[PathBuf], kinds: &[Stri
                 let path = e.path();
                 if m.is_dir() {
                     if guard::closed(&name).is_none() && !guard::mixed(&name) && name != "steamapps" && !skip.contains(&low(&path)) && !(open.contains(&low(&path)) && !seen.insert(low(&path))) {
-                        all.push(Node { path, up: at, own: [0; 6], sum: [0; 6], good: [0; 6] });
+                        all.push(Node { path, up: at, own: [0; 6], sum: [0; 6], good: [0; 6], part: 0. });
                         todo.push(all.len() - 1);
                     }
                     continue;
@@ -87,6 +93,12 @@ pub fn look(roots: &[PathBuf], open: &[PathBuf], skip: &[PathBuf], kinds: &[Stri
                 let Some(k) = kind.and_then(|k| KINDS.iter().position(|x| *x == k)).filter(|k| want[*k]) else { continue };
                 all[at].own[k] += 1;
                 all[at].good[k] += (m.len() >= LEAST[k]) as u32;
+            }
+            // The folders inside share this one's part
+            let inner = all.len() - from;
+            if inner > 0 {
+                done -= part * inner as f64 / (inner + 1) as f64;
+                all[from..].iter_mut().for_each(|n| n.part = part / (inner + 1) as f64);
             }
         }
         for i in (0..all.len()).rev() {
@@ -246,12 +258,14 @@ mod tests {
         put("Steam/a.dll", 1);
         put("Steam/userdata/7/760/remote/620/screenshots/20250719081205_1.jpg", 9_000);
         put("Steam/userdata/7/760/remote/620/screenshots/thumbnails/20250719081205_1.jpg", 900);
-        let find = |k: &[&str], go: &mut dyn FnMut(usize) -> bool| look(&[dir.clone(), dir.clone()], &[dir.clone()], &[dir.join("Pictures")], &k.iter().map(|s| s.to_string()).collect::<Vec<_>>(), None, go);
-        let l = find(&["photo", "video", "shot"], &mut |_| true).unwrap();
+        let find = |k: &[&str], go: &mut dyn FnMut(usize, f64) -> bool| look(&[dir.clone(), dir.clone()], &[dir.clone()], &[dir.join("Pictures")], &k.iter().map(|s| s.to_string()).collect::<Vec<_>>(), None, go);
+        let mut far = vec![0.];
+        let l = find(&["photo", "video", "shot"], &mut |_, f| { far.push(f); true }).unwrap();
+        assert!(far.is_sorted() && far.iter().all(|f| *f <= 1.) && far[far.len() - 1] > 0.3, "{far:?}");
         let l: Vec<_> = l.iter().map(|p| (p.path.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/"), p.n)).collect();
         assert_eq!(l, [("archive".into(), [4, 0, 0, 0, 0, 0]), ("work/site/2025".into(), [0, 1, 1, 0, 0, 0]), ("Steam/userdata/7/760/remote".into(), [0, 0, 1, 0, 0, 0])]);
-        assert_eq!(find(&["shot"], &mut |_| true).unwrap().len(), 2);
-        assert!(find(&["shot"], &mut |n| n < 2).is_none());
+        assert_eq!(find(&["shot"], &mut |_, _| true).unwrap().len(), 2);
+        assert!(find(&["shot"], &mut |n, _| n < 2).is_none());
         fs::remove_dir_all(&dir).unwrap();
     }
 

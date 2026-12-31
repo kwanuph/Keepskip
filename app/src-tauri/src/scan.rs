@@ -177,16 +177,19 @@ pub fn wall(ms: i64) -> i64 {
 }
 
 /// Finds files under `root`. `other` holds folders chosen separately, which aren't read here.
-pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mut dyn FnMut(usize) -> bool) -> std::io::Result<Walk> {
+pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mut dyn FnMut(usize, f64) -> bool) -> std::io::Result<Walk> {
     let mut out = Vec::new();
     let mut all = Walk::default();
-    let mut dirs = vec![(root.to_path_buf(), false)]; // true: a program's folder, where only screenshots and recordings are read
+    let mut dirs = vec![(root.to_path_buf(), false, 1.)]; // true: a program's folder, where only screenshots and recordings are read. Then its part of the whole, as in look.rs.
+    let mut done = 0.;
     let first = fs::read_dir(root)?; // This is where we find out a folder isn't permitted
     drop(first);
-    while let Some((dir, mixed)) = dirs.pop() {
-        if !go(out.len()) {
+    while let Some((dir, mixed, part)) = dirs.pop() {
+        if !go(out.len(), done) {
             return Err(std::io::ErrorKind::Interrupted.into());
         }
+        done += part;
+        let below = dirs.len();
         let Ok(list) = fs::read_dir(&dir) else { continue };
         let list: Vec<_> = list.flatten().collect();
         let names: Vec<String> = list.iter().filter_map(|e| Some(e.file_name().to_str()?.to_lowercase())).collect();
@@ -218,7 +221,7 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
                 }
                 match guard::closed(&low).or_else(|| guard::saved_page(&low, names.iter().map(String::as_str)).then_some("page")) {
                     Some(why) => all.aside.push((path, why)),
-                    None => dirs.push((path, mixed || guard::mixed(&low))),
+                    None => dirs.push((path, mixed || guard::mixed(&low), 0.)),
                 }
                 continue;
             }
@@ -245,6 +248,11 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
             };
             if film { films.push(f) } else if pack { all.packs.push(f) } else { out.push(f) }
         }
+        let inner = dirs.len() - below;
+        if inner > 0 {
+            done -= part * inner as f64 / (inner + 1) as f64;
+            dirs[below..].iter_mut().for_each(|d| d.2 = part / (inner + 1) as f64);
+        }
         // Videos that share a photo's name are read even if videos weren't chosen, so they aren't left behind when the photo is moved or deleted
         if !films.is_empty() {
             let stem = |f: &Found| Path::new(&f.path).file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
@@ -252,7 +260,7 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
             out.extend(films.into_iter().filter(|f| names.contains(&stem(f))));
         }
     }
-    go(out.len());
+    go(out.len(), 1.);
     all.files = out;
     Ok(all)
 }

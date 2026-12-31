@@ -67,51 +67,95 @@ fn end(db: &Connection, job: i64, state: &str, dst: Option<&Path>) -> Sql<usize>
 
 /* ---------- Deleting ---------- */
 
+/// How many files go to the Recycle Bin together
+const AT_ONCE: usize = 16;
+
 /// Sends to the Recycle Bin unless `hard`. `hard` is only used where there is no bin, after the user has confirmed a second time.
 pub fn delete(keep: &Keep, ids: &[i64], hard: bool, tell: &dyn Fn(usize)) -> Sql<Vec<Done>> {
     os::enter();
     let batch = now();
     let mut guard = Guard::default();
     let mut out = Vec::new();
-    for (n, id) in ids.iter().enumerate() {
-        let list = rows(&keep.db.lock().unwrap(), *id)?;
-        let mut why = if list.is_empty() { Some("gone") } else { None };
-        // Delete the companions first, so the photo survives if we get stuck halfway
-        for r in list.iter().rev() {
-            let main = r.id == *id;
-            let res = check(r, &mut guard).and_then(|_| {
-                if !hard {
-                    return Ok(());
-                }
-                // Never delete permanently where a bin exists
-                if os::has_bin(&r.path) && !keep.nobin.lock().unwrap().contains(id) { Err("hasbin") } else { Ok(()) }
-            }).and_then(|_| {
-                let job = begin(&keep.db.lock().unwrap(), batch, if hard { "erase" } else { "trash" }, r.id, &r.path, None, None).map_err(|_| "busy")?;
-                let res = if hard { fs::remove_file(&r.path).map(|_| None).map_err(|_| "busy") } else { os::trash(&r.path) };
-                let _ = end(&keep.db.lock().unwrap(), job, if res.is_ok() { "done" } else { "failed" }, res.as_ref().ok().and_then(|p| p.as_deref()));
-                res.map(|_| ())
-            });
+    for part in ids.chunks(AT_ONCE) {
+        // Files without companions go together. The rest go one by one, in order.
+        let mut alone = Vec::new();
+        for id in part {
+            let mut list = rows(&keep.db.lock().unwrap(), *id)?;
+            if !hard && list.len() == 1 && check(&list[0], &mut guard).is_ok() {
+                alone.extend(list.pop());
+                continue;
+            }
+            out.push(delete_one(keep, *id, &list, hard, batch, &mut guard)?);
+            tell(out.len());
+        }
+        if alone.is_empty() {
+            continue;
+        }
+        let jobs = {
+            let mut db = keep.db.lock().unwrap();
+            let tx = db.transaction()?;
+            let jobs = alone.iter().map(|r| begin(&tx, batch, "trash", r.id, &r.path, None, None)).collect::<Sql<Vec<_>>>()?;
+            tx.commit()?;
+            jobs
+        };
+        let res = os::trash_all(&alone.iter().map(|r| &*r.path).collect::<Vec<_>>());
+        let mut db = keep.db.lock().unwrap();
+        let tx = db.transaction()?;
+        for ((r, job), res) in alone.iter().zip(jobs).zip(res) {
+            end(&tx, job, if res.is_ok() { "done" } else { "failed" }, res.as_ref().ok().and_then(|p| p.as_deref()))?;
             match res {
-                // Already gone, so just drop it from the index
-                Ok(()) | Err("gone") => {
-                    store::remove(&keep.db.lock().unwrap(), r.id)?;
+                Ok(_) => {
+                    store::remove(&tx, r.id)?;
                     pics::forget(&keep.cache, r.id, r.mtime);
                 }
-                Err(e) => {
-                    if e == "nobin" {
-                        keep.nobin.lock().unwrap().insert(*id);
-                    }
-                    why = Some(e);
-                    if !main {
-                        break;
-                    }
+                Err("nobin") => {
+                    keep.nobin.lock().unwrap().insert(r.id);
+                }
+                Err(_) => {}
+            }
+            out.push(Done { id: r.id, ok: res.is_ok(), why: res.err() });
+        }
+        tx.commit()?;
+        tell(out.len());
+    }
+    Ok(out)
+}
+
+fn delete_one(keep: &Keep, id: i64, list: &[Row], hard: bool, batch: i64, guard: &mut Guard) -> Sql<Done> {
+    let mut why = if list.is_empty() { Some("gone") } else { None };
+    // Delete the companions first, so the photo survives if we get stuck halfway
+    for r in list.iter().rev() {
+        let main = r.id == id;
+        let res = check(r, guard).and_then(|_| {
+            if !hard {
+                return Ok(());
+            }
+            // Never delete permanently where a bin exists
+            if os::has_bin(&r.path) && !keep.nobin.lock().unwrap().contains(&id) { Err("hasbin") } else { Ok(()) }
+        }).and_then(|_| {
+            let job = begin(&keep.db.lock().unwrap(), batch, if hard { "erase" } else { "trash" }, r.id, &r.path, None, None).map_err(|_| "busy")?;
+            let res = if hard { fs::remove_file(&r.path).map(|_| None).map_err(|_| "busy") } else { os::trash(&r.path) };
+            let _ = end(&keep.db.lock().unwrap(), job, if res.is_ok() { "done" } else { "failed" }, res.as_ref().ok().and_then(|p| p.as_deref()));
+            res.map(|_| ())
+        });
+        match res {
+            // Already gone, so just drop it from the index
+            Ok(()) | Err("gone") => {
+                store::remove(&keep.db.lock().unwrap(), r.id)?;
+                pics::forget(&keep.cache, r.id, r.mtime);
+            }
+            Err(e) => {
+                if e == "nobin" {
+                    keep.nobin.lock().unwrap().insert(id);
+                }
+                why = Some(e);
+                if !main {
+                    break;
                 }
             }
         }
-        out.push(Done { id: *id, ok: why.is_none(), why });
-        tell(n + 1);
     }
-    Ok(out)
+    Ok(Done { id, ok: why.is_none(), why })
 }
 
 /* ---------- Moving ---------- */
@@ -271,7 +315,7 @@ fn home_of(db: &Connection, path: &Path) -> Sql<Option<i64>> {
 }
 
 /// Puts back every file from one move
-pub fn undo(keep: &Keep, batch: i64) -> Sql<Vec<Done>> {
+pub fn undo(keep: &Keep, batch: i64, tell: &dyn Fn(usize)) -> Sql<Vec<Done>> {
     let jobs: Vec<(i64, i64, String, String, Option<String>)> = keep.db.lock().unwrap().prepare("select id, file, src, dst, made from job where batch = ? and kind = 'move' and state = 'done' order by id desc")?
         .query_map([batch], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<Sql<_>>()?;
     let mut out = Vec::new();
@@ -298,6 +342,7 @@ pub fn undo(keep: &Keep, batch: i64) -> Sql<Vec<Done>> {
             let _ = fs::remove_dir(d);
         }
         out.push(Done { id, ok: why.is_none(), why });
+        tell(out.len());
     }
     Ok(out)
 }

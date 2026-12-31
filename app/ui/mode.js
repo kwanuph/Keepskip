@@ -1,5 +1,5 @@
 /* ---------- Chosen in Settings ---------- */
-const ZOOMS = ['90', '100', '110', '125'], REST = matchMedia('(prefers-reduced-motion: reduce)'), OPT = { begin: 'home', find: '1', zoom: '100', motion: 'auto', clear: '1', way: 'one', order: 'new', tips: '1', film: '1', roll: 'left', tour: '' }, FIRST = { ...OPT }; let still = false;
+const ZOOMS = ['90', '100', '110', '125'], REST = matchMedia('(prefers-reduced-motion: reduce)'), OPT = { begin: 'home', find: '1', zoom: '100', motion: 'auto', clear: '1', way: 'one', order: 'new', tips: '1', alike: '1', film: '1', roll: 'right', news: '1', tour: '' }, FIRST = { ...OPT }; let still = false;
 const heed = set => { for (const k in OPT) if (set[k] != null) OPT[k] = String(set[k]); }, calmer = () => { still = OPT.motion === 'less' || OPT.motion !== 'on' && REST.matches; document.documentElement.classList.toggle('calm', still); }; // still: reduce motion
 const look2 = () => { const c = document.documentElement.classList; c.toggle('solid', OPT.clear === '0'); DROPS.tint(); dirty = 3; }, zoomed = () => call('zoom', { by: OPT.zoom / 100 }).then(() => cover1(OPT.zoom / 100)).catch(console.error);
 heed(PRE); calmer(); document.documentElement.classList.toggle('solid', OPT.clear === '0'); REST.addEventListener('change', calmer);
@@ -27,9 +27,9 @@ const CMD = k => (WIN ? `Ctrl ${k}` : `⌘${k}`), DEL = WIN ? 'Delete' : '⌫', 
 const tip = Object.assign(document.createElement('div'), { className: 'tip', hidden: true }); let tipB = null, tipT = 0;
 const untip = () => { clearTimeout(tipT); tip.hidden = true; tipB = null; };
 addEventListener('pointerover', e => {
-  const b = e.pointerType === 'mouse' && e.target.closest?.('[data-tip], [data-key]'); if (b === tipB) return; const fast = !tip.hidden; untip(); if (!b || b.disabled) return; tipB = b;
+  const b = e.pointerType === 'mouse' && e.target.closest?.('[data-tip], [data-key]'); if (b === tipB) return; const fast = !tip.hidden; untip(); if (!b || b.disabled || S.tour) return; tipB = b;
   tipT = setTimeout(() => {
-    if (!b.isConnected) return; const t = b.dataset.tip, k = b.dataset.key, r = b.getBoundingClientRect(); tip.innerHTML = `${t ? `<span>${esc(t)}</span>` : ''}${k ? kbd(k) : ''}`; stage.append(tip); tip.hidden = false;
+    if (!b.isConnected) return; const t = b.dataset.tip, k = b.dataset.key, say = b.dataset.say, r = b.getBoundingClientRect(); tip.innerHTML = `${t || say ? `<span${say ? ' class="long"' : ''}>${esc(say || t)}</span>` : ''}${k ? `<small>${tr('Shortcut: {0}', esc(k))}</small>` : ''}`; stage.append(tip); tip.hidden = false;
     const w = tip.offsetWidth, h = tip.offsetHeight, low = r.bottom + h + 16 > innerHeight; tip.style.left = clamp(r.left + r.width / 2 - w / 2, 10, innerWidth - w - 10) + 'px'; tip.style.top = (low ? r.top - h - 9 : r.bottom + 9) + 'px';
   }, fast ? 60 : 480);
 });

@@ -28,6 +28,10 @@ const LOAD = (() => {
     stay() { deck.forEach((o, i) => to(o, at(i), 300, outQ)); }, // When the window is resized
     give() { const L = deck; run++; deck = []; order = []; tw = []; return L; }, // The folders on the home screen take over the slabs
     async logo(x, y, k) { const my = ++run; tw = []; deck.forEach((o, i) => { const [a, b, r, s] = STACK[i]; to(o, { x: x + a * k, y: y + b * k, rz: r, s: s * k, z: 0, rx: 0, ry: 0 }, 620, io); }); await sleep(560); if (my !== run) return; deck.forEach(o => to(o, { a: 0 }, 140, outQ)); await sleep(150); clear(my); }, // Becomes the logo at the top left
+    async become(to) { // Opening straight into sorting: each slab grows into a file, and its picture changes to that file
+      const my = ++run; tw = []; deck.forEach((o, i) => { const v = to[i], k = o.s; if (o.eye) this.shut(o); if (!v) { this.to(o, { y: o.y + 60, s: k * .8, a: 0 }, 380, sine); return; } if (v.im) { o.u = v.im; this.to(o, { mix: 1 }, 380, io, 60 + i * 40); } this.to(o, { x: v.x, y: v.y, w: v.w / k, h: v.h / k, r: v.r / k, d: 26 / k, rz: v.rz, rx: 0, ry: 0, z: 0, a: Math.max(v.a, .02) }, 640, io, i * 40); });
+      await sleep(740); if (my !== run) return; deck.forEach(o => to[deck.indexOf(o)] && this.to(o, { a: 0 }, 200, outQ)); await sleep(220); clear(my);
+    }, to, shut: o => to(o, { lid: .05 }, 150, sine).then(() => { o.eye = 0; }),
     async sink(x, y) { const my = ++run; tw = []; deck.forEach((o, i) => { o.eye = 0; to(o, { x: x + (i - 1) * 60, y, s: o.s * .55, rz: [-14, 9, 20][i], a: 0 }, 420, sine, i * 50); }); await sleep(540); clear(my); }, // Sinks into the pile of files below
   };
 })();

@@ -105,6 +105,12 @@ pub fn small(dir: &Path, id: i64, stamp: i64, path: &Path, cloud: bool) -> Resul
     Ok(b)
 }
 
+/// What a photo looks like in 64 bits: whether each spot is brighter than the one to its right. Similar photos differ in only a few.
+pub fn gist(jpg: &[u8]) -> Option<i64> {
+    let i = image::load_from_memory(jpg).ok()?.resize_exact(9, 8, image::imageops::FilterType::Triangle).into_luma8();
+    Some((0..64).fold(0, |g, n| g << 1 | (i.get_pixel(n % 8, n / 8)[0] > i.get_pixel(n % 8 + 1, n / 8)[0]) as i64))
+}
+
 fn kept(dir: &Path, id: i64, stamp: i64) -> PathBuf {
     dir.join(format!("{:02x}", id & 255)).join(format!("{id}-{stamp}.jpg"))
 }

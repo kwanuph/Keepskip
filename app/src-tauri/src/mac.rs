@@ -159,6 +159,10 @@ pub fn trash(path: &Path) -> Result<Option<PathBuf>, &'static str> {
     }
 }
 
+pub fn trash_all(paths: &[&Path]) -> Vec<Result<Option<PathBuf>, &'static str>> {
+    paths.iter().map(|p| trash(p)).collect()
+}
+
 fn bytes(p: &Path) -> io::Result<CString> {
     Ok(CString::new(p.as_os_str().as_bytes())?)
 }

@@ -10,7 +10,7 @@ function learn() { // Collects the dates, original folders and places of what's 
   const L = items.filter(p => alive(p) && (p.kind === 'photo' || p.kind === 'video')).sort((a, b) => a.t - b.t); let run = []; // Photos with no gap longer than a day and a half count as one set. Include sorted ones, or the folder name would keep changing.
   const end = () => { if (run.length > 3) { const n = new Map(), t = { L: run, name: yspan(run) }; run.forEach(p => { if (p.g) n.set(p.g, (n.get(p.g) || 0) + 1); k.trip.set(p, t); }); const b = most(n); t.in = b && b[1] > 1 ? byId[b[0]] : null; } run = []; };
   for (const p of L) { if (run.length && (p.t - run.at(-1).t > 1.5 * DAY || p.t - run[0].t > 16 * DAY)) end(); run.push(p); } end();
-  for (const p of items) if (!p.g && alive(p) && p.dir) { const d = dirKey(p); k.near.has(d) ? k.near.get(d).push(p) : k.near.set(d, [p]); } return k;
+  for (const p of items) if (!p.g && !p.left && alive(p) && p.dir) { const d = dirKey(p); k.near.has(d) ? k.near.get(d).push(p) : k.near.set(d, [p]); } return k;
 }
 const most = m => { let b = null; m?.forEach((n, g) => { if (!b || n > b[1]) b = [g, n]; }); return b; };
 function idea(name) { const old = groups.find(g => g.name === name); if (old) return old; if (!ideas.has(name)) ideas.set(name, { id: 0, name, m: [], n: 0 }); return ideas.get(name); }

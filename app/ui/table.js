@@ -23,9 +23,9 @@ function faces(g, L) { // The three items peeking out of a box. Photos go in fro
 }
 const keeps = () => { S.kept = S.loose.filter(p => p.skip < 0 && (!S.src || p.sp[0].s === S.src)).sort((a, b) => b.skip - a.skip); }; // Kept files, in the order they were kept
 function index(mix = !!S.seek) { // Goes through every item once and counts what's in each folder
-  S.ver++; const L = []; let nb = 0; groups.forEach((g, i) => { g.i = i; g.m = []; }); srcs.forEach(s => { s.m = []; });
-  for (const p of items) { if (p.lead || p.gone) continue; if (p.bin) { nb++; continue; } if (p.g) { byId[p.g].m.push(p); p.refs?.forEach(q => byId[q.g].m.push(q)); } else if (!p.out) L.push(p); }
-  groups.forEach(g => { g.m.sort((a, b) => a.seq - b.seq); g.n = g.m.length; g.m.forEach(p => { p.k = -1; }); faces(g); }); L.sort((a, b) => a.rnd[5] - b.rnd[5]); S.n = L.length; S.nb = nb; S.loose = L; keeps();
+  S.ver++; const L = []; let nb = 0, nl = 0; groups.forEach((g, i) => { g.i = i; g.m = []; }); srcs.forEach(s => { s.m = []; });
+  for (const p of items) { if (p.lead || p.gone) continue; if (p.bin) { nb += p.shots?.length || 1; continue; } if (p.g) { byId[p.g].m.push(p); p.refs?.forEach(q => byId[q.g].m.push(q)); } else if (p.left) nl++; else if (!p.out) L.push(p); }
+  groups.forEach(g => { g.m.sort((a, b) => a.seq - b.seq); g.n = g.m.length; g.m.forEach(p => { p.k = -1; }); faces(g); }); L.sort((a, b) => a.rnd[5] - b.rnd[5]); S.n = L.length; S.nb = nb; S.nl = nl; S.loose = L; keeps();
   L.forEach(p => { p.s = srcs.find(s => s.id === p.sp[0].s); p.s?.m.push(p); }); let at = 0; for (const s of srcs) { s.n = s.m.length; s.i = at; if (s.n) at++; s.face = proof([...s.m].reverse(), 2); }
   const at1 = Array(L.length).fill(null), rest = []; if (mix) L.forEach(p => { p.hi = null; }); for (const p of L) { if (p.hi != null && p.hi < at1.length && !at1[p.hi]) at1[p.hi] = p; else rest.push(p); } // Items that remain stay where they were. mix: shuffle evenly from the start
   for (let i = 0; i < at1.length; i++) { at1[i] ||= rest.pop(); at1[i].hi = i; } S.heap = at1; seats();
@@ -37,7 +37,7 @@ const project = p => { const v = V.sub(p, cam.eye), z = -V.dot(v, cam.b); return
 const DD = 20, at = (x, y) => { const k = DD / cam.F; return V.add(cam.eye, V.add(V.add(V.mul(cam.r, (x - W / 2) * k), V.mul(cam.u, -(y - H / 2 - cam.oy) * k)), V.mul(cam.b, -DD))); };
 const flat = (x, y, w, h, rot = 0, o = {}) => { const k = DD / cam.F; return { p: at(x, y), q: rot ? Q.mul(cam.q, Q.axis(0, 0, 1, -rot)) : cam.q, w: w * k, h: h * k, r: (o.r ?? 0) * k, a: o.a ?? 1, s: o.s || 0, sb: (o.sb || 0) * k, so: V.mul(cam.u, -(o.sy || 0) * k), fog: o.fog || 0, sh: o.sh ?? 1, o: o.o || 0, ac: o.ac || 0, th: o.th ?? 11 }; }; // ac: how much it looks like acrylic, th: thickness of the edge
 const fit = (a, w, h, max = 1e9) => { let x = Math.min(w, max), y = x / a; if (y > h) { y = h; x = y * a; } return [x, y]; };
-const base1 = () => (S.view === 'one' ? S.back : S.view), spread = () => { const v = base1(); return v === 'group' || v === 'bin' || v === 'find' && !!S.word; }, lay = () => S.view === 'all' || S.view === 'src' || S.view === 'first' || S.view === 'find' && !S.word;
+const base1 = () => (S.view === 'one' ? S.back : S.view), spread = () => { const v = base1(); return v === 'group' || v === 'bin' || v === 'left' || v === 'find' && !!S.word; }, lay = () => S.view === 'all' || S.view === 'src' || S.view === 'first' || S.view === 'find' && !S.word;
 function camera() {
   const k = H / 2 / Math.tan(.19) / W;
   if (spread()) { const c = PG(); return { t: [0, 0, S.scroll], yaw: 0, pitch: c.p, d: c.w * k, fov: .38, oy: 0 }; }
@@ -71,7 +71,7 @@ function flow(list, w, rh, gap, lh) { // Rows where the date changes leave room 
   }
   return flowY = y;
 }
-function spreadIn() { const few = S.list.length < 4, c = PG(), px = c.w / W, n = flow(S.list, (W - 68) * px, few ? 4 : S.list.length < 10 ? 3.1 : 2.4, 14 * px, 34 * px); S.y0 = zat(106, c); S.max = Math.max(0, n + S.y0 - zat(H - 40 - (base1() === 'bin' ? 72 : 0), c)); S.scroll = clamp(S.scroll, 0, S.max); }
+function spreadIn() { const few = S.list.length < 4, c = PG(), px = c.w / W, n = flow(S.list, (W - 68) * px, few ? 4 : S.list.length < 10 ? 3.1 : 2.4, 14 * px, 34 * px); S.y0 = zat(106, c); S.max = Math.max(0, n + S.y0 - zat(H - 40 - (base1() === 'bin' || base1() === 'left' || S.many ? 72 : 0), c)); S.scroll = clamp(S.scroll, 0, S.max); }
 const FZ = () => S.y0 || 0; // Position of the first row
 const laid = p => { const up = p === S.hovp && S.view !== 'one' ? .3 : 0, out = S.view === 'one'; return { p: [p.fx - S.fw / 2, .03 + p.rnd[1] * .02 + up, p.fy + FZ()], q: FLOOR, w: p.fw, h: p.fh, r: .17, ac: .6, a: out ? 0 : 1, s: .26, sb: .16 + up * .4, so: [.05, -.01 - up, .09 + up * .5], fog: 0, sh: 1, o: up ? 1 : (p.li % 4096) * .0002 }; };
 
@@ -81,7 +81,7 @@ const rack = () => { const s = soft(520, 860, H); return { y: H - mix(14, 26, s)
 const dock = () => { if (S.view !== 'sort' || S.burst) return 0; const r = rack(); return H - r.y + r.h1 + 6; };
 function area() { // Where the item goes
   const sort = S.view === 'sort', side = Math.max(24, W * .06); if (S.burst) return { x0: side, x1: W - side, y0: TOP + 8, y1: H - TUB() - 56 };
-  const kp = sort && S.kept.length ? RAIL() + 50 : 0; if (sort) return S.mode === 'kind' ? { x0: kp || 34, x1: W - 34, y0: 146, y1: H - dock() } : { x0: S.mode === 'set' ? Math.max(side, kp) : side, x1: W - side, y0: S.tour ? TOP + 24 : TOP, y1: H - dock() - 18 }; return { x0: side, x1: W - side, y0: TOP, y1: H - TUB() - 52 };
+  const kp = sort && S.kept.length ? RAIL() + 50 : 0; if (sort) return S.mode === 'kind' ? { x0: kp || 34, x1: W - 34, y0: 146, y1: H - dock() } : { x0: S.mode === 'set' ? Math.max(side, kp) : side, x1: W - side, y0: TOP, y1: H - dock() - 18 }; return { x0: side, x1: W - side, y0: TOP, y1: H - TUB() - 52 };
 }
 const RAIL = () => clamp(W * .1, 92, 138); // Width of kept files
 function rail() { // Left side while sorting: kept files overlap in a stack, and scroll if they don't fit
@@ -130,9 +130,8 @@ function wallUp(L, w) { // Everything spread out by type
 const beside1 = () => { const a = area(), c = S.view === 'sort' && S.mode === 'set' && S.cur; if (c) { const free = W - 46 - a.x0 - Math.max(0, ...setAt(a).filter(b => a.y0 + b[1] - b[3] / 2 < 170).map(b => b[0] + b[2] / 2)); return free < 230 ? 440 : free; } const p = S.view === 'sort' && S.mode === 'one' && S.p; if (!p) return 318; return Math.max(230, W / 2 - fit(p.asp, W * (W < 1100 ? .5 : .52), a.y1 - a.y0 - 10, wide1(p))[0] / 2 - 34); }; // Free width to the right of the current card or group, where messages go. A group can fill the window, and then the message covers it with a single line.
 function pileUp(p) { // One by one: the current item is large in the center, with the next ones beside it
   const a = area(), i = p.oi, cx = W / 2, cy = (a.y0 + a.y1) / 2, ah = Math.max(60, a.y1 - a.y0), q = S.pull; if (i == null && p.skip) return { ...away(p), a: 0 };
-  if (i || i == null) { const near = i === 1 || i === 2 && !S.kept.length, d = p.sd || (S.q[1]?.sd ?? -1) * -1, h = .62 * Math.min(ah, 480) * Math.min(1, 1.25 / p.asp); return flat(cx + d * W * (near ? .335 : .46), cy + ah * .05, h * p.asp, h, d * .035, { r: 18, s: .32, sb: 28, sy: 14, o: 50 - (i || 9), a: !near || S.burst ? 0 : S.tour ? .28 : S.info ? .4 : .76, ac: 1 }); }
-  if (S.tour?.fly) return toured(p, cx, cy);
-  const [lw, lh] = fit(p.asp, W * (W < 1100 ? .5 : .52), ah - 10, wide1(p)), sw = sway(), [mx, my] = sw ? PULLS[step1()] : [0, 0]; if (!q) return flat(cx + mx * sw, cy + my * sw, lw, lh, mx * sw * .0004, { r: 24, s: .34, sb: 40, sy: 26, o: 60, ac: 1 });
+  if (i || i == null) { const near = i === 1 || i === 2 && !S.kept.length, d = p.sd || (S.q[1]?.sd ?? -1) * -1, h = .62 * Math.min(ah, 480) * Math.min(1, 1.25 / p.asp); return flat(cx + d * W * (near ? .335 : .46), cy + ah * .05, h * p.asp, h, d * .035, { r: 18, s: .32, sb: 28, sy: 14, o: 50 - (i || 9), a: !near || S.burst ? 0 : S.info ? .4 : .76, ac: 1 }); }
+  const [lw, lh] = fit(p.asp, W * (W < 1100 ? .5 : .52), ah - 10, wide1(p)), sw = sway(), [mx, my] = sw && PULLS[step1()] || [0, 0]; if (!q) return flat(cx + mx * sw, cy + my * sw, lw, lh, mx * sw * .0004, { r: 24, s: .34, sb: 40, sy: 26, o: 60, ac: 1 });
   const d = soft(0, 190, Math.hypot(q.dx, q.dy)), [hw, hh] = fit(p.asp, 210, 210), nr = S.near || 0, s = 1 - nr * .42; return flat(mix(cx + q.dx, q.x, d), mix(cy + q.dy, q.y - nr * (hh * s / 2 + 40), d), mix(lw, hw * s, d), mix(lh, hh * s, d), d * .04 * (1 - nr), { r: mix(24, 14, d), s: .36, sb: 38, sy: 22, o: 1e8, ac: 1 });
 }
 function spreadOut(p) { // In groups or by type: spread out
@@ -146,7 +145,7 @@ function page(p) { // Viewing one item in a folder
 /* ---------- Folder boxes ---------- */
 const spare = mark({ id: -1, name: '', m: [], n: 0 }), cases = () => [...groups, spare], marks = () => (S.view === 'src' ? srcs.filter(s => s.n) : boxed() ? cases() : []), boxed = () => !S.burst && (S.view === 'all' || S.view === 'sort' || S.view === 'find' && !S.word); // spare: an empty box for a suggested folder that doesn't exist yet
 const extra = () => S.view === 'sort' && made0(S.g), lead1 = () => (extra() ? spare : S.g); // lead1: the suggested box
-const push1 = m => { if (S.tour) return tried('put'); put(m === spare ? S.g : m); };
+const push1 = m => { if (S.tour) return tried('put', m); put(m === spare ? S.g : m); };
 let belt = { k: '' };
 function girth() { // Width of the Keep, Delete, Skip and New folder buttons. They widen together when a language needs more room.
   const n = W < 1040, k = `${LANG}${n}${dark}`; if (belt.k === k) return belt; const s = getComputedStyle(document.documentElement), c = document.createElement('canvas').getContext('2d'), wide = (z, L) => { c.font = `${s.getPropertyValue('--w')} ${z}px ${s.getPropertyValue('--font')}`; return Math.max(...L.map(t => c.measureText(t).width)); };
@@ -163,8 +162,8 @@ function shelf(dt) { // Width and position of the boxes. The suggested one grows
   const xs = [l0 + kw + gp, l0 + all - kw - gp - nw, l0 + all - kw, l0], key = xs.map(v => v.toFixed(1)).join(); S.kx = xs[1] + nw / 2; if (S.kk !== key) { S.kk = key; xs.forEach((v, i) => ui.style.setProperty('--k' + i, v.toFixed(1) + 'px')); ui.style.setProperty('--kb', (H - r.y).toFixed(1) + 'px'); } S.snap = false;
 }
 function stands(t) { // Boxes move to their new places when the screen changes
-  const on = boxed(), r = rack(), v = S.view; S.hox = clamp(S.hox || 0, 0, S.hmax[v] || 0); for (const g of [...cases(), ...srcs]) {
-    const here = g.src ? v === 'src' && g.n > 0 : on && (g !== spare || v === 'sort' && extra()), a = here && g.at?.[v], to = here ? (v === 'sort' ? { x: g.dx, y: r.y, w: g.bw, h: g.bh, f: g.bf, pw: g.bw, m: 0, sx: g.dx, sy: r.y - g.bh + g.bw * .25, sk: g.bw * .58 / SLAB.w, ly: r.y - g.bf, lw: g.bw } : a && { ...a, x: a.x - S.hox, sx: a.sx - S.hox }) : null, want1 = here && to ? (v === 'sort' ? g.ea : 1) * (S.drop && g !== S.drop && typeof S.drop === 'object' ? .55 : 1) : 0;
+  const on = boxed(), r = rack(), v = S.view, hid = !!$('.low1', stage); /* Makes room for naming a new folder */ S.hox = clamp(S.hox || 0, 0, S.hmax[v] || 0); for (const g of [...cases(), ...srcs]) {
+    const here = g.src ? v === 'src' && g.n > 0 : on && (g !== spare || v === 'sort' && extra()), a = here && g.at?.[v], to = here ? (v === 'sort' ? { x: g.dx, y: r.y, w: g.bw, h: g.bh, f: g.bf, pw: g.bw, m: 0, sx: g.dx, sy: r.y - g.bh + g.bw * .25, sk: g.bw * .58 / SLAB.w, ly: r.y - g.bf, lw: g.bw } : a && { ...a, x: a.x - S.hox, sx: a.sx - S.hox }) : null, want1 = here && to ? (v === 'sort' ? g.ea : 1) * (S.drop && g !== S.drop && typeof S.drop === 'object' ? .55 : 1) * (hid ? 0 : 1) : 0;
     if (to) { if (g.gf && g.geo && g.la > .02) { const k = clamp((t - g.gf.t0) / g.gf.d, 0, 1), e = g.gf.e(k), o = {}; for (const f in to) o[f] = mix(g.gf.f[f], to[f], e); g.geo = o; if (k >= 1) g.gf = null; else dirty = 3; } else { g.gf = null; g.geo = { ...to }; } g.up1 = (1 - g.sq) * 34 - g.hv * 8 - (S.drop === g ? 10 : 0); }
     else { g.gf = null; if (g.la < .02) g.flip = g.in = null; }
     g.la += (want1 - g.la) * (still ? 1 : .2); if (Math.abs(want1 - g.la) > .01) dirty = Math.max(dirty, 2); else g.la = want1;
@@ -212,8 +211,9 @@ function tuck(p) { // Up to two more shots of a burst show behind its lead
   return { ...g, q: Q.mul(g.q, Q.axis(0, 0, 1, (n % 2 ? -.05 : .04) * (S.view === 'one' || S.view === 'sort' ? 1 : .5))), o: g.o - .0003 * n, a: on ? g.a : 0, s: g.s * .7 };
 }
 function goal(p) {
+  if (!p.demo !== !S.demo && p.cur) return { ...p.cur, a: 0 }; // Fades out in place when the tutorial's examples come or go
   if (S.burst && (p === S.burst || p.lead === S.burst)) return fan(p); if (p.lead) return tuck(p); if (p.gone || p.bin && base1() !== 'bin') return sink(p);
-  if (S.view === 'sort') return p.g ? docked(p) : p.skip < 0 ? parked(p) : S.mode === 'one' ? pileUp(p) : spreadOut(p); if (S.view === 'one' && p.oi != null && Math.abs(p.oi) < 3) return page(p);
+  if (S.view === 'sort') return p.left ? flat(W / 2, H * .3, 70 * p.asp, 70, 0, { r: 7, a: 0, o: 5 }) : p.g ? docked(p) : p.skip < 0 ? parked(p) : S.mode === 'one' ? pileUp(p) : spreadOut(p); if (S.view === 'one' && p.oi != null && Math.abs(p.oi) < 3) return page(p);
   if (spread()) { if (p.li != null) return laid(p); const g = table(p); g.a = 0; return g; } return table(p);
 }
 function troupe() { // Collects only the items on screen. Ones in motion stay until they finish.
