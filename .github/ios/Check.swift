@@ -151,6 +151,23 @@ final class Check: XCTestCase {
         shot("sort")
     }
 
+    /// The same when the program that looks after the photo library stops answering. ios.yml stops it and takes the names away again.
+    func test0Mute() {
+        readLibrary()
+        press(button("Start sorting"), "Start sorting", until: exact("Keep"), "“Keep”")
+        sleep(3)
+        app.terminate()
+        note("mute")
+        app.launch()
+        if !button("Continue sorting", "Start sorting").waitForExistence(timeout: 60) { note("stuck") }
+        press(button("Continue sorting", "Start sorting"), "Continue sorting", until: exact("Keep"), "“Keep”")
+        sleep(10)
+        shot("mute")
+        let seen = colorful(CGRect(x: 60, y: 430, width: 280, height: 40))
+        note("named")
+        XCTAssertTrue(seen, "The photo shows without the names")
+    }
+
     func test1Sorting() {
         readLibrary()
         sleep(2)
@@ -174,7 +191,7 @@ final class Check: XCTestCase {
         press(button("All folders"), "All folders", until: button("New folder"), "New folder")
         sleep(4)
         shot("folders")
-        XCTAssertTrue(colorful(CGRect(x: 70, y: 582, width: 36, height: 12)), "The folder shows its photo")
+        XCTAssertTrue(colorful(CGRect(x: 56, y: 618, width: 62, height: 14)), "The folder shows its photo")
         let name = app.textFields.firstMatch
         press(button("New folder"), "New folder", until: name, "the field for the folder’s name")
         name.typeText("Trip")
