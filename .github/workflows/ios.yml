@@ -57,9 +57,9 @@ jobs:
           id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key) | reverse | .[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone 17"))][0].udid')
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b; xcrun simctl list devices booted
           i=0; for f in ui/load/*.webp ui/load/*.webp ui/load/*.webp; do i=$((i+1)); sips -s format jpeg -c $((690-i*40)) $((990-i*30)) "$f" --out "$m/IMG_10$i.jpg" >/dev/null; done
-          xcrun simctl io "$id" recordVideo --codec=h264 "$m/clip.mp4" & sleep 5; kill -INT $!; wait || true
+          xcrun simctl io "$id" recordVideo --codec=h264 "$m/clip.mp4" & v=$!; sleep 4; xcrun simctl launch "$id" com.apple.Preferences; sleep 4; xcrun simctl terminate "$id" com.apple.Preferences; sleep 2; kill -INT $v; wait $v || true
           ls -la "$m"; for f in "$m"/*; do xcrun simctl addmedia "$id" "$f"; done
-          a=$(find src-tauri/gen/apple/build -name '*.app' -type d | head -1); echo "$a"; plutil -p "$a/Info.plist"; xcrun simctl install "$id" "$a"
+          a=$(find src-tauri/gen/apple/build ~/Library/Developer/Xcode/DerivedData -name 'Keepskip.app' -type d 2>/dev/null | head -1); echo "$a"; plutil -p "$a/Info.plist"; plutil -extract NSPhotoLibraryUsageDescription raw "$a/Info.plist"; xcrun simctl install "$id" "$a"
           echo "PHONE=$id" >> "$GITHUB_ENV"; echo "LOOK=$s" >> "$GITHUB_ENV"
       - name: Load, sort and delete with real touches
         run: |
