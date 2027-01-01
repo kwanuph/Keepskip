@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [ios]
+    paths-ignore: ['.github/workflows/probe.yml', '.github/ios/Probe.swift']
 permissions:
   contents: read
 concurrency:
@@ -30,7 +31,46 @@ jobs:
       - name: Check the code for a real iPhone
         run: cargo check --lib --target aarch64-apple-ios
         working-directory: app/src-tauri
+  app:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup update stable --no-self-update && rustup target add aarch64-apple-ios aarch64-apple-ios-sim && echo "RUST=$(rustc -V | tr ' ' -)" >> "$GITHUB_ENV"
+      - run: npm ci
+      - uses: actions/cache/restore@v4
+        id: made
+        with:
+          path: app/src-tauri/target
+          key: ios-sim-${{ env.RUST }}-${{ hashFiles('app/src-tauri/Cargo.lock') }}
+      - name: Make the Xcode project
+        run: |
+          npx tauri ios init --ci --skip-targets-install
+          npx tauri icon src-tauri/icons/source.png -o "$RUNNER_TEMP/icons"
+          cat src-tauri/gen/apple/project.yml
+          plutil -p src-tauri/gen/apple/*_iOS/Info.plist
+      - name: Build the app
+        run: |
+          npx tauri ios build --debug --target aarch64-sim --ci
+          a=$(find src-tauri/gen/apple/build ~/Library/Developer/Xcode/DerivedData -name 'Keepskip.app' -type d 2>/dev/null | head -1); echo "$a"; plutil -p "$a/Info.plist"; plutil -extract NSPhotoLibraryUsageDescription raw "$a/Info.plist"; tar -czf "$RUNNER_TEMP/app.tgz" -C "$(dirname "$a")" Keepskip.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: ${{ runner.temp }}/app.tgz
+          retention-days: 3
+      - uses: actions/cache/save@v4
+        if: steps.made.outputs.cache-hit != 'true'
+        with:
+          path: app/src-tauri/target
+          key: ${{ steps.made.outputs.cache-primary-key }}
   simulator:
+    needs: app
     runs-on: macos-26
     timeout-minutes: 60
     strategy: # all and again: everything once. load: only reading the library, many times after installing the app again. mute: the program behind the photo library stops for a while.
@@ -42,20 +82,10 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: 22
-      - run: rustup update stable --no-self-update && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-      - run: npm ci
-      - name: Make the Xcode project
-        run: |
-          npx tauri ios init --ci --skip-targets-install
-          npx tauri icon src-tauri/icons/source.png -o "$RUNNER_TEMP/icons"
-          cat src-tauri/gen/apple/project.yml
-          plutil -p src-tauri/gen/apple/*_iOS/Info.plist
-      - name: Build the app
-        run: |
-          npx tauri ios build --debug --target aarch64-sim --ci
+          name: app
+          path: ${{ runner.temp }}
       - name: Start a simulator with sample photos
         run: |
           s="$RUNNER_TEMP/look"; m="$RUNNER_TEMP/media"; mkdir -p "$s" "$m"
@@ -71,7 +101,7 @@ jobs:
           xcrun simctl spawn "$id" log show --last 15m --predicate 'process == "assetsd"' --style compact 2>/dev/null | grep -vE 'tcc_send|TCCDEvent|xpc:connection' | cut -c1-300 | tail -3000 > "$s/boot.log" || true
           # After the first start, the program behind the photo library (assetsd) sometimes never answers. load goes on with the same phone to see why.
           [ ${{ matrix.part }} = load ] || { xcrun simctl shutdown "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b | tail -1; sleep 20; }
-          a=$(find src-tauri/gen/apple/build ~/Library/Developer/Xcode/DerivedData -name 'Keepskip.app' -type d 2>/dev/null | head -1); a=$(cd "$a" && pwd); echo "$a"; plutil -p "$a/Info.plist"; plutil -extract NSPhotoLibraryUsageDescription raw "$a/Info.plist"; xcrun simctl install "$id" "$a"; echo "BUILT=$a" >> "$GITHUB_ENV"
+          tar -xzf "$RUNNER_TEMP/app.tgz" -C "$RUNNER_TEMP"; a="$RUNNER_TEMP/Keepskip.app"; xcrun simctl install "$id" "$a"; echo "BUILT=$a" >> "$GITHUB_ENV"
           # The first start can take longer than the test waits
           xcrun simctl launch "$id" co.antimeridian.keepskip; sleep 45; xcrun simctl io "$id" screenshot "$s/0_00_first.png"; xcrun simctl terminate "$id" co.antimeridian.keepskip || true
           echo "PHONE=$id" >> "$GITHUB_ENV"; echo "LOOK=$s" >> "$GITHUB_ENV"
@@ -79,7 +109,7 @@ jobs:
         id: touch
         timeout-minutes: 35
         run: |
-          cp -R ../.github/ios "$RUNNER_TEMP/check"; cd "$RUNNER_TEMP/check"; xcodegen generate
+          cp -R ../.github/ios "$RUNNER_TEMP/check"; cd "$RUNNER_TEMP/check"; which xcodegen || brew install xcodegen; xcodegen generate
           app=co.antimeridian.keepskip
           # The test leaves a note when the app stops while it reads the library, and after the photos are in. If a photo has no name by then, iOS hasn't answered.
           # Looking into the app stops it for a while, so this is only done when something is wrong. Then assetsd starts again, to see whether that's enough for the photos to come.
