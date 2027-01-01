@@ -182,12 +182,12 @@ async fn album(app: AppHandle) -> Res<bool> {
     tauri::async_runtime::spawn_blocking(move || albums::push(&app.state::<Keep>()).map_err(String::from)).await.map_err(text)?
 }
 
-/// iPhone: reads the names of the photos that don't have one yet, and passes them on as they come
+/// iPhone: reads the names of the photos that don't have one yet, and passes them on as they come. An empty list ends them. False if they're already being read.
 #[tauri::command]
-fn names(app: AppHandle, tell: Channel<Vec<(i64, String, bool)>>) {
+fn names(app: AppHandle, tell: Channel<Vec<(i64, String, bool)>>) -> bool {
     static ON: AtomicBool = AtomicBool::new(false);
     if ON.swap(true, Ordering::Relaxed) {
-        return;
+        return false;
     }
     std::thread::spawn(move || {
         library::calm();
@@ -195,7 +195,9 @@ fn names(app: AppHandle, tell: Channel<Vec<(i64, String, bool)>>) {
             let _ = tell.send(l);
         });
         ON.store(false, Ordering::Relaxed);
+        let _ = tell.send(Vec::new());
     });
+    true
 }
 
 /// iPhone: opens the Settings app, where the user can let Keepskip see more photos. Runs on the main thread, as it isn't marked.

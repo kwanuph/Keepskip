@@ -10,7 +10,7 @@ function ownDir(p) { // The outermost folder with a real name that a file is in,
 }
 function known(p, k) { // A folder on the shelf this file belongs in, going by what's already sorted
   const at = byId[p.sp.find(s => s.g)?.g]; if (at) return at; const enough = (b, n) => (b && b[1] >= n ? b[0] : null), cam = p.kind === 'photo' || p.kind === 'video';
-  const text = ' ' + words(`${p.name.replace(/\.[^.]+$/, '')} ${p.sp[0].d}`).join(' '), w = k.word.find(([w]) => text.includes(latin(w) ? ' ' + w : w)); if (w) return w[1];
+  const text = ' ' + words(`${ownName(p).replace(/\.[^.]+$/, '')} ${p.sp[0].d}`).join(' '), w = k.word.find(([w]) => text.includes(latin(w) ? ' ' + w : w)); if (w) return w[1];
   return cam && (enough(most(k.day.get(dkey(p.t))), 3) || k.trip.get(p)?.in || p.geo && enough(most(k.cell.get(cellOf(p.geo))), 3)) || p.dir && enough(most(k.dir.get(dirKey(p))), 2) || null;
 }
 function outings(L) { // Photos and videos, oldest first. Returns trips away from home and days with a lot of photos.
@@ -30,8 +30,8 @@ function divide(L, near = []) { // L: the files to sort, near: photos that are n
   for (const p of L) { const g = known(p, k); if (g) { into1(g, p); continue; } const d = ownDir(p); if (d) { const key = d.path ? key3(d.path) : d.name; dirs.has(key) ? dirs.get(key).L.push(p) : dirs.set(key, { ...d, key, L: [p] }); } else left.push(p); }
   for (const d of dirs.values()) if (d.L.length > 2) d.L.forEach(p => add(d.key, { name: d.name, path: d.path, own: PC() }, p)); // One or two files in a folder of their own stay where they are
   const cam = []; for (const p of left) {
-    if (['doc', 'shot', 'photo'].includes(p.kind) && BILL.test(p.name)) add('bill', { name: tr('Receipts') }, p); else if (ROOM[p.kind]) add(p.kind, { name: KIND[p.kind], room: ROOM[p.kind] }, p);
-    else { const s = p.sp[0], f = FROM.find(([re]) => re.test(s.n || p.name) || re.test(last1(s.d || ''))); const app = f && shelf1(p) && s.d; f ? add(app || f[1], { name: app || f[1], room: f[0], app }, p) : cam.push(p); }
+    if (['doc', 'shot', 'photo'].includes(p.kind) && BILL.test(ownName(p))) add('bill', { name: tr('Receipts') }, p); else if (ROOM[p.kind]) add(p.kind, { name: KIND[p.kind], room: ROOM[p.kind] }, p);
+    else { const s = p.sp[0], f = FROM.find(([re]) => re.test(ownName(p)) || re.test(last1(s.d || ''))); const app = f && shelf1(p) && s.d; f ? add(app || f[1], { name: app || f[1], room: f[0], app }, p) : cam.push(p); }
   }
   cam.sort((a, b) => a.t - b.t); const days = new Set(); outings(cam).forEach((o, i) => o.L.forEach(p => { days.add(p); add('out' + i, { name: o.name, tiny: o.tiny }, p); })); const more = cam.filter(p => !days.has(p)), wide = more.length && more.at(-1).t - more[0].t > 400 * DAY; more.forEach(p => { const n = wide ? yr(p.t) : ym(p.t); add(n, { name: n }, p); });
   let B1 = [...box.values()]; for (const b of B1) if (!b.g) { // Where it goes: a folder that's already there, or a new one next to most of its files

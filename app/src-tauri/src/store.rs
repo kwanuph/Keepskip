@@ -818,6 +818,9 @@ pub fn names(keep: &Keep, tell: &dyn Fn(Vec<(i64, String, bool)>)) -> Sql<()> {
         }
         tx.commit()?;
         drop(db);
+        if named.is_empty() {
+            continue;
+        }
         tell(named.into_iter().map(|(id, n)| { let r = scan::recorded(&n); (id, n, r) }).collect());
     }
 }

@@ -69,7 +69,15 @@ function album(now1) {
   }, now1 === true ? 0 : 700);
 }
 if (IOS) document.addEventListener('visibilitychange', () => { if (document.hidden) flush().then(() => album(true)); });
-const fileNames = () => call('names', { tell: heard(L => { for (const [id, n, rec] of L) { const p = byItem.get(id); if (!p || !n) continue; p.sp[0].n = p.name = n; p.ext = extOf(p); if (rec && p.kind === 'video') p.label = tr('Screen recording'); } }) }).catch(() => {}); // iPhone: file names come after the photos, as iOS can take long to tell them
+// File names come after the photos, as iOS can take long to tell them, or never do. An empty list ends them.
+let asked1 = null, came1 = 0;
+const fileNames = () => asked1 ??= new Promise(done => call('names', { tell: heard(L => { came1++; L.length ? named1(L) : done(); }) }).then(on => on || done()).catch(done)).then(() => { asked1 = null; });
+function named1(L) {
+  for (const [id, n, rec] of L) { const p = byItem.get(id); if (!p || !n) continue; p.sp[0].n = p.name = n; p.ext = extOf(p); if (rec && p.kind === 'video') p.label = tr('Screen recording'); if (p !== S.p) p.toV = -1; /* A name can suggest another folder, but not for the one on the screen */ }
+}
+async function allNames() { // Waits for the names while they keep coming, and goes on without them if there's nothing new for three seconds
+  fileNames(); for (let n = -1; asked1 && n !== came1;) { n = came1; await Promise.race([asked1, nap(3000)]); }
+}
 function folded(L) { // Brings the folders here in line with the saved ones
   const on = new Set(L.map(f => f.id)); for (const g of groups.filter(g => saved.has(g.id) && !on.has(g.id))) { groups.splice(groups.indexOf(g), 1); delete byId[g.id]; saved.delete(g.id); g.el.remove(); }
   for (const { id, name } of L) { const g = byId[id]; if (g) { if (saved.has(id)) g.name = name; } else { byId[id] = mark({ id, name, m: [], n: 0 }); groups.push(byId[id]); saved.add(id); } } if (S.view === 'group' && !byId[S.g?.id]) S.view = 'all';
