@@ -84,18 +84,32 @@ final class Check: XCTestCase {
         XCTFail("Tapping \(what) doesn’t choose it. Its frame is \(e.frame)")
     }
 
-    /// Whether there's a photo at this place on the screen. What hasn't loaded is gray.
-    func colorful(_ at: CGRect) -> Bool {
+    /// The average color at this place on the screen: red, green and blue, from 0 to 255
+    func color(_ at: CGRect) -> [UInt8] {
         let screen = XCUIScreen.main.screenshot().image, k = screen.scale
-        guard let part = screen.cgImage?.cropping(to: at.applying(CGAffineTransform(scaleX: k, y: k))) else { return false }
+        guard let part = screen.cgImage?.cropping(to: at.applying(CGAffineTransform(scaleX: k, y: k))) else { return [0, 0, 0] }
         var dot = [UInt8](repeating: 0, count: 4)
         dot.withUnsafeMutableBytes { bytes in
             let to = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             to?.draw(part, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         }
-        print("== The color at \(at) is \(dot[0...2])")
-        return dot[0...2].max()! - dot[0...2].min()! > 40
+        return Array(dot[0...2])
     }
+
+    /// Waits for a photo at this place on the screen. What hasn't loaded is gray.
+    func photo(_ at: CGRect, _ what: String, within: TimeInterval = 30) {
+        let from = Date()
+        var c = color(at)
+        while c.max()! - c.min()! <= 40, Date().timeIntervalSince(from) < within {
+            sleep(1)
+            c = color(at)
+        }
+        print("== \(what): \(c) after \(Int(Date().timeIntervalSince(from))) seconds")
+        XCTAssertGreaterThan(c.max()! - c.min()!, 40, "\(what) is missing")
+    }
+
+    /// Where the photo being sorted is, if it's wider than it's tall
+    let middle = CGRect(x: 60, y: 430, width: 280, height: 40)
 
     /// Swipes the photo the way a thumb does
     func swipe(_ dx: CGFloat, _ dy: CGFloat) {
@@ -140,21 +154,21 @@ final class Check: XCTestCase {
         for _ in 0..<300 where FileManager.default.fileExists(atPath: file.path) { sleep(1) }
     }
 
-    /// Only this, for running it many times. The photos have to show even when iOS never tells their names.
+    /// Only this, for running it many times
     func test0Loading() {
         readLibrary()
         press(button("Start sorting"), "Start sorting", until: exact("Keep"), "“Keep”")
         sleep(8)
         note("named")
-        swipe(0, -190)
-        sleep(2)
         shot("sort")
+        photo(middle, "The photo")
     }
 
-    /// The same when the program that looks after the photo library stops answering. ios.yml stops it and takes the names away again.
+    /// iOS keeps the photo library in another program. ios.yml makes that one stop and takes the saved names and images away. Until it's back, nothing can show the photos, but Keepskip has to stay usable. Then they have to come by themselves.
     func test0Mute() {
         readLibrary()
         press(button("Start sorting"), "Start sorting", until: exact("Keep"), "“Keep”")
+        photo(middle, "The photo")
         sleep(3)
         app.terminate()
         note("mute")
@@ -163,9 +177,12 @@ final class Check: XCTestCase {
         press(button("Continue sorting", "Start sorting"), "Continue sorting", until: exact("Keep"), "“Keep”")
         sleep(10)
         shot("mute")
-        let seen = colorful(CGRect(x: 60, y: 430, width: 280, height: 40))
+        press(exact("Skip"), "Skip")
+        expect("Skip 1")
+        note("wake")
+        photo(middle, "The photo after the library is back", within: 60)
+        shot("wake")
         note("named")
-        XCTAssertTrue(seen, "The photo shows without the names")
     }
 
     func test1Sorting() {
@@ -173,7 +190,7 @@ final class Check: XCTestCase {
         sleep(2)
         shot("loaded")
         press(button("Start sorting"), "Start sorting", until: exact("Keep"), "“Keep”")
-        sleep(1)
+        photo(middle, "The first photo")
         shot("sort")
 
         swipe(0, -190)
@@ -189,9 +206,8 @@ final class Check: XCTestCase {
         swipe(0, 190)
         shot("folder")
         press(button("All folders"), "All folders", until: button("New folder"), "New folder")
-        sleep(4)
+        photo(CGRect(x: 56, y: 618, width: 62, height: 14), "The photo in the folder")
         shot("folders")
-        XCTAssertTrue(colorful(CGRect(x: 56, y: 618, width: 62, height: 14)), "The folder shows its photo")
         let name = app.textFields.firstMatch
         press(button("New folder"), "New folder", until: name, "the field for the folder’s name")
         name.typeText("Trip")
@@ -210,8 +226,13 @@ final class Check: XCTestCase {
         shot("video")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).tap()
         see(exact("Pause"), "Pause, so the video is playing")
-        sleep(2)
+        var c = color(CGRect(x: 150, y: 330, width: 100, height: 80)) // Black until the video is there
+        for _ in 0..<20 where c.max()! < 60 {
+            sleep(1)
+            c = color(CGRect(x: 150, y: 330, width: 100, height: 80))
+        }
         shot("playing")
+        XCTAssertGreaterThanOrEqual(c.max()!, 60, "The video shows")
         press(exact("Back"), "Back")
         press(button("Home"), "Home")
         shot("home")
