@@ -19,5 +19,6 @@ else for f in "$m"/*.jpg; do xcrun simctl addmedia "$id" "$f"; done; [ "$how" = 
 say "photos added in $(($(date +%s) - t)) s, assetsd $(pgrep -x assetsd | tr '\n' ' ')"; sleep 10
 [ "$how" != again ] || { xcrun simctl shutdown "$id"; start; sleep 10; }
 xcrun simctl install "$id" "$RUNNER_TEMP/Probe.app"; xcrun simctl privacy "$id" grant photos test.probe
-if ask first; then look fine; log fine; else look stuck; log stuck; ask later; pkill -9 -x assetsd; sleep 5; ask "after assetsd started again"; fi
+bad=0; if ask first; then look fine; log fine; else bad=1; look stuck; log stuck; ask later; pkill -9 -x assetsd; sleep 5; ask "after assetsd started again"; fi
 xcrun simctl shutdown "$id"; xcrun simctl delete "$id"
+exit $bad # So the steps tell which phones didn't answer
