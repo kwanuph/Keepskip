@@ -38,7 +38,12 @@ function serve() { const n1 = clamp(5 / cost1 | 0, 1, 6); for (let n = 0; queue1
 function pump() { // Load what appears largest first
   if (want.length && busyLo < 8) { want.sort((a, b) => b.px - a.px); for (const q of want) { const p = q.ref || q; if (busyLo >= 8) break; if (p.ld || p.lay >= 0 || p.next > performance.now()) continue; const i = free1(); if (i < 0) break; if (slots[i]) slots[i].lay = -1; slots[i] = p; p.ld = true; busyLo++; small1(p).then(async im => { if (im) await turn1(); if (slots[i] !== p) return; if (!im) { slots[i] = null; return; } const t0 = performance.now(); p.tone = E.load(i, im); cost1 += (performance.now() - t0 - cost1) * .2; p.lay = i; p.fi = performance.now(); im.close?.(); }).catch(e => { if (slots[i] === p) slots[i] = null; p.lost1 = (p.lost1 || 0) + 1; console.error('Could not load the image', p.id, e); }).finally(() => { p.ld = false; busyLo--; dirty = 3; }); } }
 }
-addEventListener('online', () => { items.forEach(p => { if (p.bad && p.sp[0].c) { p.bad = false; p.late = p.next = 0; forgetPic(p); shape(p); } }); S.listV++; dirty = 3; }); // When the connection comes back, load the images that failed
+function again1() { // Loads the images that failed once more. Large ones that failed are asked for again too, as a small one may have been there all along.
+  for (const [k, o] of big) if (o.none) big.delete(k);
+  items.forEach(p => { p.late2 = 0; if (p.bad && (IOS || p.sp[0].c)) { p.bad = false; p.late = p.next = 0; forgetPic(p); shape(p); S.listV++; } }); dirty = 3;
+}
+addEventListener('online', again1); // The connection is back
+if (IOS) document.addEventListener('visibilitychange', () => { if (!document.hidden) again1(); });
 document.addEventListener('error', e => { const m = e.target, n = +m.dataset?.n || 0; if (m.tagName !== 'IMG' || !m.src.startsWith(KS) || n >= LATE.length) return; setTimeout(() => { m.dataset.n = n + 1; m.src = `${m.src.split('?')[0]}?${n + 1}`; }, LATE[n]); }, true); // Thumbnails in dialogs also ask again while downloading
 const heapIn = () => { const L = deskIn(); want = L.filter(p => !(p.lost1 > 2)).map(p => ({ ref: p, px: 1 })); pump(); return !L.some(p => p.lay < 0 && !(p.lost1 > 2)); }; // Load the images for the desk while the loading animation plays
 const blank = (t, g) => { const w = still ? 0 : .05 * Math.max(0, Math.sin(t / 260 - g.p[0] * .9 + g.p[1] * .5)); return LK.pale.map(v => v + w); }; // A card waiting for its image, with a faint light passing over it

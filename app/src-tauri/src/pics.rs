@@ -15,7 +15,7 @@ pub const SMALL: u32 = 320;
 /// Why there's no image
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Miss {
-    /// OneDrive or similar is still fetching it; ask again in a moment
+    /// OneDrive, iCloud or similar is still fetching it; ask again in a moment
     Later,
     Never,
 }

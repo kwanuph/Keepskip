@@ -121,11 +121,11 @@ pub fn facts(id: &str) -> Meta {
     autoreleasepool(|_| read()).unwrap_or(Meta { skip: true, ..Default::default() }) // Deleted while the library was being read
 }
 
-/// The name a photo's file had when it came into the library. iOS looks it up in another process, which sometimes never answers, so nothing may wait for this.
+/// The name a photo's file had when it came into the library, or nothing if iOS can't tell it now. It asks another process, which sometimes never answers, so nothing may wait for this.
 pub fn name(id: &str) -> Option<String> {
     autoreleasepool(|_| unsafe {
         let all = PHAssetResource::assetResourcesForAsset(&*asset(id)?);
-        Some(all.firstObject().map_or(String::new(), |r| scan::joined(&r.originalFilename().to_string())))
+        Some(scan::joined(&all.firstObject()?.originalFilename().to_string()))
     })
 }
 
@@ -134,11 +134,11 @@ pub fn calm() {
     unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0) };
 }
 
-/// A photo, or a frame from a video. Fetched from iCloud only if there's no copy on this device.
+/// A photo, or a frame from a video. Fetched from iCloud only if there's no copy on this device. Without a connection, or if the library is out of reach for a moment, the page asks again later.
 pub fn image(id: &str, size: u32) -> Result<RgbImage, Miss> {
     autoreleasepool(|_| {
         let a = asset(id).ok_or(Miss::Never)?;
-        draw(&a, size, false).or_else(|| draw(&a, size, true)).ok_or(Miss::Never)
+        draw(&a, size, false).or_else(|| draw(&a, size, true)).ok_or(Miss::Later)
     })
 }
 
