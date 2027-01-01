@@ -33,7 +33,7 @@ jobs:
   simulator:
     runs-on: macos-26
     timeout-minutes: 60
-    strategy: # Only while looking for causes. all and again: the app as it is, twice, as loading used to stop at 0 only sometimes. touches: without the fix for that, with the touches written on the screen
+    strategy: # Only while looking for causes. all and again: the app as it is, twice, as loading used to stop at 0 only sometimes. touches: with the touches written on the screen
       fail-fast: false
       matrix:
         part: [all, again, touches]
@@ -56,7 +56,7 @@ jobs:
       - name: Build the app
         run: |
           case ${{ matrix.part }} in
-            touches) cat ../.github/ios/trace.js >> ui/input.js; sed -i '' 's/^    open();$//' src-tauri/src/library.rs ;;
+            touches) cat ../.github/ios/trace.js >> ui/input.js ;;
           esac
           git diff --stat
           npx tauri ios build --debug --target aarch64-sim --ci
@@ -78,6 +78,7 @@ jobs:
           echo "PHONE=$id" >> "$GITHUB_ENV"; echo "LOOK=$s" >> "$GITHUB_ENV"
       - name: Load, sort and delete with real touches
         id: touch
+        timeout-minutes: 30
         run: |
           cp -R ../.github/ios "$RUNNER_TEMP/check"; cd "$RUNNER_TEMP/check"; xcodegen generate
           (while sleep 30; do p=$(pgrep -x Keepskip | head -1); [ -z "$p" ] || sudo sample "$p" 1 -mayDie -file "$LOOK/stack_$(date +%H%M%S).txt" >/dev/null 2>&1; done) & w=$! # What every thread is doing, in case the app hangs
@@ -106,6 +107,7 @@ jobs:
         if: always()
         run: |
           xcrun simctl spawn "$PHONE" log show --last 12m --predicate 'process == "Keepskip" and not subsystem beginswith "com.apple.dt" and not subsystem beginswith "com.apple.Accessibility"' --style compact 2>/dev/null | grep -E '^[0-9]{4}-' | cut -c1-400 | tail -3000 > "$LOOK/app.log" || true
+          xcrun simctl spawn "$PHONE" log show --last 45m --predicate '(process beginswith "com.apple.WebKit" or process == "Keepskip") and (eventMessage contains[c] "webgl" or eventMessage contains[c] "context lost" or eventMessage contains[c] "gpu process" or eventMessage contains[c] "gpuprocess" or eventMessage contains[c] "unresponsive" or eventMessage contains[c] "terminat" or eventMessage contains[c] "reload")' --style compact 2>/dev/null | grep -E '^[0-9]{4}-' | cut -c1-300 | head -2000 > "$LOOK/web.log" || true
           db=$(find "$(xcrun simctl get_app_container "$PHONE" co.antimeridian.keepskip data)" -name 'keepskip.db'); { sqlite3 "$db" "select key, value from setting where key in ('picks', 'shown', 'term')"; sqlite3 "$db" 'select kind, hide, lost, count(*), max(secs) from file group by 1, 2, 3'; sqlite3 "$HOME/Library/Developer/CoreSimulator/Devices/$PHONE/data/Media/PhotoData/Photos.sqlite" 'select ZKIND, ZTRASHEDSTATE, count(*) from ZASSET group by 1, 2'; } 2>&1 | tee "$LOOK/records.txt" || true
           cp ~/Library/Logs/DiagnosticReports/*eepskip* "$LOOK" 2>/dev/null || true
       - uses: actions/upload-artifact@v4

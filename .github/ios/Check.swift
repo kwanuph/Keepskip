@@ -48,13 +48,40 @@ final class Check: XCTestCase {
         sleep(2)
     }
 
-    /// A tap can get lost while the simulator is busy, so this taps again if nothing came of it
-    func press(_ e: XCUIElement, _ what: String, until next: XCUIElement, _ name: String) {
-        for _ in 0..<3 {
-            press(e, what)
-            if next.waitForExistence(timeout: 10) { return }
+    /// The simulator can be so busy that a tap gets lost, so this taps again if nothing came of it for a while. The log tells when that was needed.
+    func press(_ e: XCUIElement, _ what: String, within: TimeInterval = 20, until next: XCUIElement, _ name: String) {
+        press(e, what, within: within)
+        for _ in 0..<2 {
+            if next.waitForExistence(timeout: 30) { return }
+            if e.exists {
+                print("== Tapping \(what) again")
+                press(e, what)
+            }
         }
         see(next, name)
+    }
+
+    /// The value can come as text or as a number
+    func on(_ e: XCUIElement) -> Bool {
+        e.value.map { "\($0)" } == "1"
+    }
+
+    /// Taps a switch and waits for the page to turn it on
+    func turnOn(_ e: XCUIElement, _ what: String) {
+        for n in 1...3 {
+            press(e, what)
+            let t = Date()
+            while Date().timeIntervalSince(t) < 20 {
+                if on(e) {
+                    print("== \(what) went on after tap \(n), in \(Int(Date().timeIntervalSince(t)) + 2) seconds")
+                    return
+                }
+                usleep(500_000)
+            }
+            print("== \(what) stayed off after tap \(n), at \(e.frame)")
+            shot("off\(n)")
+        }
+        XCTFail("Tapping \(what) doesn’t choose it. Its frame is \(e.frame)")
     }
 
     /// Swipes the photo the way a thumb does
@@ -70,7 +97,7 @@ final class Check: XCTestCase {
     }
 
     func expect(_ name: String) {
-        see(exact(name), "“\(name)”", within: 8)
+        see(exact(name), "“\(name)”")
     }
 
     /// Only while looking for the cause of missed taps: the same tap in different ways, with what the page heard
@@ -103,7 +130,7 @@ final class Check: XCTestCase {
         sleep(2)
         heard("picture")
         print("== value \(String(describing: video.value))")
-        if video.value as? String != "1" { at(295, 340).tap(); sleep(2) }
+        if !on(video) { at(295, 340).tap(); sleep(2) }
 
         press(button("Next"), "Next", until: button("Allow Full Access", "Allow Access to All", on: system), "the photo permission")
         press(button("Allow Full Access", "Allow Access to All", on: system), "the photo permission")
@@ -156,24 +183,15 @@ final class Check: XCTestCase {
         sleep(2)
         shot("start")
         let videos = button("Videos")
-        press(videos, "Videos")
+        turnOn(videos, "Videos")
         shot("chosen")
-        print("Videos is checked: \(String(describing: videos.value)), at \(videos.frame)")
-        if videos.value as? String != "1" {
-            continueAfterFailure = true
-            XCTFail("Tapping Videos didn’t choose it. Its frame is \(videos.frame)")
-            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 295, dy: 340)).tap()
-            sleep(1)
-            continueAfterFailure = false
-        }
         let allow = button("Allow Full Access", "Allow Access to All", on: system)
         press(button("Next"), "Next", until: allow, "the photo permission")
         press(allow, "the photo permission")
         see(button("Start sorting"), "Start sorting", within: 90)
         sleep(2)
         shot("loaded")
-        press(button("Start sorting"), "Start sorting")
-        expect("Keep")
+        press(button("Start sorting"), "Start sorting", until: exact("Keep"), "“Keep”")
         sleep(1)
         shot("sort")
 
@@ -189,11 +207,10 @@ final class Check: XCTestCase {
         expect("Skip")
         swipe(0, 190)
         shot("folder")
-        press(button("All folders"), "All folders")
+        press(button("All folders"), "All folders", until: button("New folder"), "New folder")
         shot("folders")
-        press(button("New folder"), "New folder")
         let name = app.textFields.firstMatch
-        see(name, "the field for the folder’s name")
+        press(button("New folder"), "New folder", until: name, "the field for the folder’s name")
         name.typeText("Trip")
         shot("name")
         press(button("Create and add"), "Create and add")
@@ -203,8 +220,7 @@ final class Check: XCTestCase {
     /// Skips ahead to the video and plays it
     func test2Video() {
         app.launch()
-        press(button("Continue sorting"), "Continue sorting", within: 180)
-        expect("Keep")
+        press(button("Continue sorting"), "Continue sorting", within: 180, until: exact("Keep"), "“Keep”")
         let length = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+:[0-9][0-9]")).firstMatch
         for _ in 0..<30 where !length.exists { swipe(170, 0) }
         see(length, "the length of the video")
@@ -220,14 +236,13 @@ final class Check: XCTestCase {
 
     func test3Deleting() {
         app.launch()
-        press(exact("To delete 2"), "To delete 2", within: 180)
+        press(exact("To delete 2"), "To delete 2", within: 180, until: button("Delete 2 files"), "Delete 2 files")
         shot("bin")
-        press(button("Delete 2 files"), "Delete 2 files")
-        see(system.alerts.firstMatch, "the question about deleting")
+        press(button("Delete 2 files"), "Delete 2 files", until: system.alerts.firstMatch, "the question about deleting")
         shot("ask")
         press(button("Don’t Allow", "Don't Allow", on: system), "Don’t Allow")
         shot("refused")
-        press(button("Delete 2 files"), "Delete 2 files")
+        press(button("Delete 2 files"), "Delete 2 files", until: button("Delete", on: system), "Delete")
         press(button("Delete", on: system), "Delete")
         sleep(2)
         shot("deleted")
@@ -245,10 +260,10 @@ final class Check: XCTestCase {
 
         // The folder is an album, so iOS asks before it goes
         print("Trip is at \(button("Trip").frame)")
-        press(button("Trip"), "the folder")
+        press(button("Trip"), "the folder", until: button("More"), "More")
         shot("trip")
-        press(button("More"), "More")
-        press(button("Delete folder"), "Delete folder")
+        press(button("More"), "More", until: button("Delete folder"), "Delete folder")
+        press(button("Delete folder"), "Delete folder", until: button("Delete", on: system), "Delete, for the album")
         press(button("Delete", on: system), "Delete, for the album")
         sleep(2)
         shot("untripped")
