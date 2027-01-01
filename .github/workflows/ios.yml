@@ -5,7 +5,6 @@ on:
   workflow_dispatch:
   push:
     branches: [ios]
-    paths-ignore: ['.github/workflows/*', '.github/ios/open/**', '.github/ios/phone.sh']
 permissions:
   contents: read
 concurrency:
@@ -73,10 +72,10 @@ jobs:
     needs: app
     runs-on: macos-26
     timeout-minutes: 60
-    strategy: # all: everything, from the first start to albums. mute: the program behind the photo library stops for a while.
+    strategy: # all: everything, from the first start to albums, three times over to see that it works every time. mute: the program behind the photo library stops for a while.
       fail-fast: false
       matrix:
-        part: [all, mute]
+        part: [all, all2, all3, mute]
     defaults:
       run:
         working-directory: app
