@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [ios]
-    paths-ignore: ['.github/workflows/probe.yml', '.github/ios/Probe.swift']
+    paths-ignore: ['.github/workflows/probe.yml', '.github/ios/Probe.swift', '.github/ios/probe.sh']
 permissions:
   contents: read
 concurrency:
@@ -92,7 +92,7 @@ jobs:
           id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key) | reverse | .[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone 17"))][0].udid')
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b; xcrun simctl list devices booted
           i=0; for f in ui/load/*.webp ui/load/*.webp ui/load/*.webp; do i=$((i+1)); sips -s format jpeg -c $((690-i*40)) $((990-i*30)) "$f" --out "$m/IMG_10$i.jpg" >/dev/null; done
-          xcrun simctl io "$id" recordVideo --codec=h264 "$m/clip.mp4" & v=$!; sleep 4; xcrun simctl launch "$id" com.apple.Preferences; sleep 4; xcrun simctl terminate "$id" com.apple.Preferences; sleep 2; kill -INT $v; wait $v || true
+          bash ../.github/ios/clip.sh "$id" "$m/clip.mp4"
           ls -la "$m"; for f in "$m"/*.jpg; do xcrun simctl addmedia "$id" "$f"; done
           # A phone that has just started can lose the first file, so look in the library before blaming the app
           lib="$HOME/Library/Developer/CoreSimulator/Devices/$id/data/Media/PhotoData/Photos.sqlite"; have() { sqlite3 "$lib" "select count(*) from ZASSET where ZKIND = $1 and ZTRASHEDSTATE = 0"; }

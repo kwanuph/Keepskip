@@ -3,7 +3,7 @@ name: probe
 on:
   push:
     branches: [ios]
-    paths: ['.github/workflows/probe.yml', '.github/ios/Probe.swift']
+    paths: ['.github/workflows/probe.yml', '.github/ios/Probe.swift', '.github/ios/probe.sh']
 concurrency:
   group: probe
   cancel-in-progress: true
@@ -12,7 +12,7 @@ permissions:
 jobs:
   probe:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 50
     strategy: # asis: like ios.yml did at first. wait: two minutes between the first start and the photos. photos: no video. again: the phone starts again after the photos are in. once: everything is added with one command.
       fail-fast: false
       matrix:
@@ -29,31 +29,18 @@ jobs:
           P
           codesign -s - --force "$p"; plutil -lint "$p/Info.plist"
           i=0; for f in app/ui/load/*.webp app/ui/load/*.webp app/ui/load/*.webp; do i=$((i+1)); sips -s format jpeg -c $((690-i*40)) $((990-i*30)) "$f" --out "$m/IMG_10$i.jpg" >/dev/null; done; ls "$m"
-      - name: Ask a new phone for its photos, several times
-        run: |
-          how=${{ matrix.how }}; m="$RUNNER_TEMP/media"; out="$RUNNER_TEMP/out"; bad=0
-          # What the app has written after at most 40 seconds: "done" four times if everything was answered
-          ask() {
-            xcrun simctl terminate "$id" test.probe 2>/dev/null || true; f="$(xcrun simctl get_app_container "$id" test.probe data)/Documents/probe.txt"; rm -f "$f"; xcrun simctl launch "$id" test.probe >/dev/null || true
-            for w in $(seq 20); do sleep 2; [ "$(grep -c '^done' "$f" 2>/dev/null)" != 4 ] || break; done; echo "== $how $n $1: $(grep -c '^done' "$f" 2>/dev/null) of 4"; cat "$f"; [ "$(grep -c '^done' "$f")" = 4 ]
-          }
-          log() { xcrun simctl spawn "$id" log show --last "$2" --predicate 'process == "assetsd" or process == "Probe"' --style compact 2>/dev/null | grep -vE 'tcc_send|TCCDEvent|xpc:connection' | cut -c1-320 | tail -6000 > "$out/$1.log" || true; }
-          for n in 1 2 3; do
-            kind=$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name == "iPhone 17 Pro")][0].identifier'); id=$(xcrun simctl create "Probe $n" "$kind")
-            from=$(date +%s); xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b | tail -1; echo "Started in $(($(date +%s)-from)) s"
-            [ -f "$m/clip.mp4" ] || { xcrun simctl io "$id" recordVideo --codec=h264 "$m/clip.mp4" & v=$!; sleep 8; kill -INT $v; wait $v || true; }
-            [ $how != wait ] || sleep 120
-            if [ $how = once ]; then xcrun simctl addmedia "$id" "$m"/*; else for f in "$m"/*.jpg; do xcrun simctl addmedia "$id" "$f"; done; [ $how = photos ] || xcrun simctl addmedia "$id" "$m/clip.mp4"; fi
-            sleep 10; echo "assetsd: $(pgrep -x assetsd | tr '\n' ' ')"
-            [ $how != again ] || { xcrun simctl shutdown "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b | tail -1; sleep 10; }
-            xcrun simctl install "$id" "$RUNNER_TEMP/Probe.app"; xcrun simctl privacy "$id" grant photos test.probe
-            if ! ask first; then
-              bad=1; for p in $(pgrep -x assetsd) $(pgrep -x Probe); do sudo sample "$p" 2 -file "$out/$n-$(basename "$(ps -o comm= -p "$p")").txt" >/dev/null 2>&1 || true; done
-              log "$n-stuck" 15m; ask later || true; pkill -9 -x assetsd || true; sleep 5; ask "after assetsd started again" || true
-            else log "$n-fine" 15m; fi
-            xcrun simctl shutdown "$id"; xcrun simctl delete "$id"
-          done
-          sudo chown -R "$USER" "$out"; [ $bad = 0 ] || echo "::warning::The photo library didn't answer"
+      - name: Phone 1
+        if: always()
+        timeout-minutes: 15
+        run: bash .github/ios/probe.sh ${{ matrix.how }} 1
+      - name: Phone 2
+        if: always()
+        timeout-minutes: 15
+        run: bash .github/ios/probe.sh ${{ matrix.how }} 2
+      - name: Phone 3
+        if: always()
+        timeout-minutes: 15
+        run: bash .github/ios/probe.sh ${{ matrix.how }} 3
       - uses: actions/upload-artifact@v4
         if: always()
         with:
