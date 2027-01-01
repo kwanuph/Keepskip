@@ -1,4 +1,5 @@
-// Loads the photo library of a simulator, sorts a few photos with real swipes, and deletes two of them. Then sorts the rest automatically, into albums.
+// Loads the photo library of a simulator, sorts a few photos with real swipes, plays a video, and deletes two photos. Then sorts the rest automatically, into albums.
+// The tests run in the order of their names, and each one goes on from what the one before it left. If the video fails, the rest is still tested.
 // OUT: folder for the screenshots. The photos come from ios.yml.
 import XCTest
 
@@ -18,7 +19,8 @@ final class Check: XCTestCase {
 
     func shot(_ name: String) {
         count += 1
-        let file = URL(fileURLWithPath: out).appendingPathComponent(String(format: "%02d_%@.png", count, name))
+        let test = self.name.first(where: \.isNumber).map(String.init) ?? ""
+        let file = URL(fileURLWithPath: out).appendingPathComponent(String(format: "%@_%02d_%@.png", test, count, name))
         do { try XCUIScreen.main.screenshot().pngRepresentation.write(to: file) } catch { print("No screenshot: \(error)") }
     }
 
@@ -62,12 +64,14 @@ final class Check: XCTestCase {
         see(exact(name), "“\(name)”", within: 8)
     }
 
-    func testSorting() {
+    func test1Sorting() {
         app.launch()
         see(button("Next"), "Next", within: 60)
         sleep(2)
         shot("start")
         press(button("Videos"), "Videos")
+        shot("chosen")
+        print("Videos is checked: \(String(describing: button("Videos").value))")
         press(button("Next"), "Next")
         press(button("Allow Full Access", "Allow Access to All", on: system), "the photo permission")
         see(button("Start sorting"), "Start sorting", within: 90)
@@ -98,8 +102,14 @@ final class Check: XCTestCase {
         name.typeText("Trip")
         shot("name")
         press(button("Create and add"), "Create and add")
+        shot("trip")
+    }
 
-        // Skip ahead to the video and play it
+    /// Skips ahead to the video and plays it
+    func test2Video() {
+        app.launch()
+        press(button("Continue sorting"), "Continue sorting", within: 60)
+        expect("Keep")
         let length = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+:[0-9][0-9]")).firstMatch
         for _ in 0..<30 where !length.exists { swipe(170, 0) }
         see(length, "the length of the video")
@@ -109,10 +119,13 @@ final class Check: XCTestCase {
         sleep(2)
         shot("playing")
         press(exact("Back"), "Back")
-
         press(button("Home"), "Home")
         shot("home")
-        press(exact("To delete 2"), "To delete 2")
+    }
+
+    func test3Deleting() {
+        app.launch()
+        press(exact("To delete 2"), "To delete 2", within: 60)
         shot("bin")
         press(button("Delete 2 files"), "Delete 2 files")
         see(system.alerts.firstMatch, "the question about deleting")
@@ -145,8 +158,7 @@ final class Check: XCTestCase {
         XCTAssertFalse(button("Trip").exists, "The folder is gone")
     }
 
-    /// Runs after the other test, on the photos it left
-    func testThenAutomatically() {
+    func test4Automatically() {
         XCUIDevice.shared.appearance = .light
         app.launch()
         let start = button("Sort automatically"), save = pick([NSPredicate(format: "label MATCHES %@", "Sort [0-9]+ files?")], app)
