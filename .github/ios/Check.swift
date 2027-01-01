@@ -73,7 +73,7 @@ final class Check: XCTestCase {
             let t = Date()
             while Date().timeIntervalSince(t) < 20 {
                 if on(e) {
-                    print("== \(what) went on after tap \(n), in \(Int(Date().timeIntervalSince(t)) + 2) seconds")
+                    print("== \(what) went on after tap \(n), in \(Int(Date().timeIntervalSince(t)) + 2) seconds, at \(e.frame)")
                     return
                 }
                 usleep(500_000)
@@ -100,81 +100,39 @@ final class Check: XCTestCase {
         see(exact(name), "“\(name)”")
     }
 
-    /// Only while looking for the cause of missed taps: the same tap in different ways, with what the page heard
+    /// Only while looking for causes: taps while the computer is busy, and the small pictures in a sheet that stay gray
     func test0Touches() {
         continueAfterFailure = true
-        let heard = { (_ name: String) in
+        let heard = { (_ name: String, _ kind: String) in
             self.shot(name)
-            print("== \(name): \(self.app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'TRACE'")).firstMatch.label)")
+            print("== \(name): \(self.app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", kind)).firstMatch.label)")
         }
-        let at = { (_ x: CGFloat, _ y: CGFloat) in self.app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
+        let busy = URL(fileURLWithPath: out).appendingPathComponent("busy") // ios.yml keeps the computer busy while this file is there
+        FileManager.default.createFile(atPath: busy.path, contents: nil)
+        sleep(3)
         app.launch()
-        see(button("Next"), "Next", within: 180)
-        sleep(4)
+        see(button("Next"), "Next", within: 300)
         let video = button("Videos")
-        print("== frames: window \(app.frame), Videos \(video.frame), Photos \(button("Photos").frame), Next \(button("Next").frame)")
-        for v in app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES 'V[A-K]'")).allElementsBoundByIndex { print("== \(v.label) \(v.elementType.rawValue) \(v.frame)") }
-        heard("before")
-        press(video, "Videos")
-        heard("by-frame")
-        print("== value \(String(describing: video.value))")
-        at(295, 340).tap()
-        sleep(2)
-        heard("by-place")
-        print("== value \(String(describing: video.value))")
-        at(295, 340).press(forDuration: 0.15)
-        sleep(2)
-        heard("longer")
-        print("== value \(String(describing: video.value))")
-        at(295, 262).tap()
-        sleep(2)
-        heard("picture")
-        print("== value \(String(describing: video.value))")
-        if !on(video) { at(295, 340).tap(); sleep(2) }
+        for n in 1...8 {
+            let was = on(video)
+            press(video, "Videos")
+            sleep(6)
+            heard("tap\(n)", "TRACE")
+            print("== tap \(n): \(was) to \(on(video)), at \(video.frame)")
+        }
+        try? FileManager.default.removeItem(at: busy)
+        sleep(3)
 
-        press(button("Next"), "Next", until: button("Allow Full Access", "Allow Access to All", on: system), "the photo permission")
-        press(button("Allow Full Access", "Allow Access to All", on: system), "the photo permission")
+        let allow = button("Allow Full Access", "Allow Access to All", on: system)
+        press(button("Next"), "Next", until: allow, "the photo permission")
+        press(allow, "the photo permission")
         see(button("Start sorting"), "Start sorting", within: 90)
-        sleep(2)
-        let pics = { print("== \(self.app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'PICS'")).firstMatch.label)") }
-        pics()
-        press(button("Start sorting"), "Start sorting")
-        expect("Keep")
-        sleep(1)
-        pics()
-        at(201, 380).tap()
-        sleep(3)
-        heard("photo")
-        if exact("Back").exists { press(exact("Back"), "Back") }
+        press(button("Start sorting"), "Start sorting", until: exact("Keep"), "“Keep”")
         swipe(0, 190)
-        press(button("Home"), "Home")
-        let folder = button("January")
-        print("== folder \(folder.frame)")
-        at(folder.frame.midX, folder.frame.minY - 40).tap()
-        sleep(2)
-        heard("folder")
-        if exact("Home").exists { press(exact("Home"), "Home") }
-        press(folder, "the folder’s name")
-        heard("name")
-
-        XCUIDevice.shared.appearance = .dark
-        sleep(4)
-        print("== appearance \(XCUIDevice.shared.appearance.rawValue)")
-        heard("dark")
-        let other = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
-        other.launch()
-        sleep(2)
-        shot("dark-settings")
-        app.activate()
-        sleep(3)
-        heard("dark-back")
-        app.terminate()
-        app.launch()
-        sleep(6)
-        heard("dark-again")
-        XCUIDevice.shared.appearance = .light
-        sleep(3)
-        heard("light-again")
+        press(button("All folders"), "All folders", until: button("New folder"), "New folder")
+        heard("sheet", "PICS")
+        sleep(8)
+        heard("sheet-later", "PICS")
     }
 
     func test1Sorting() {
@@ -208,6 +166,7 @@ final class Check: XCTestCase {
         swipe(0, 190)
         shot("folder")
         press(button("All folders"), "All folders", until: button("New folder"), "New folder")
+        sleep(4)
         shot("folders")
         let name = app.textFields.firstMatch
         press(button("New folder"), "New folder", until: name, "the field for the folder’s name")
@@ -253,13 +212,8 @@ final class Check: XCTestCase {
         XCTAssertFalse(button("To delete").exists, "Nothing is left to delete")
         sleep(2)
         shot("again")
-        XCUIDevice.shared.appearance = .dark
-        sleep(4)
-        print("The phone is set to \(XCUIDevice.shared.appearance.rawValue), where 2 is dark")
-        shot("dark")
 
         // The folder is an album, so iOS asks before it goes
-        print("Trip is at \(button("Trip").frame)")
         press(button("Trip"), "the folder", until: button("More"), "More")
         shot("trip")
         press(button("More"), "More", until: button("Delete folder"), "Delete folder")
@@ -271,7 +225,6 @@ final class Check: XCTestCase {
     }
 
     func test4Automatically() {
-        XCUIDevice.shared.appearance = .light
         app.launch()
         let start = button("Sort automatically"), save = pick([NSPredicate(format: "label MATCHES %@", "Sort [0-9]+ files?")], app)
         press(start, "Sort automatically", within: 180)

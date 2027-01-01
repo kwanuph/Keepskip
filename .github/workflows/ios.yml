@@ -33,10 +33,10 @@ jobs:
   simulator:
     runs-on: macos-26
     timeout-minutes: 60
-    strategy: # Only while looking for causes. all and again: the app as it is, twice, as loading used to stop at 0 only sometimes. touches: with the touches written on the screen
+    strategy: # Only while looking for causes. all: the app as it is, touches: with the touches and the pictures in a sheet written on the screen
       fail-fast: false
       matrix:
-        part: [all, again, touches]
+        part: [all, touches]
     defaults:
       run:
         working-directory: app
@@ -82,8 +82,9 @@ jobs:
         run: |
           cp -R ../.github/ios "$RUNNER_TEMP/check"; cd "$RUNNER_TEMP/check"; xcodegen generate
           (while sleep 30; do p=$(pgrep -x Keepskip | head -1); [ -z "$p" ] || sudo sample "$p" 1 -mayDie -file "$LOOK/stack_$(date +%H%M%S).txt" >/dev/null 2>&1; done) & w=$! # What every thread is doing, in case the app hangs
+          (while sleep 1; do if [ -f "$LOOK/busy" ]; then pgrep -x yes >/dev/null || for i in 1 2 3 4 5 6 7 8; do yes >/dev/null & done; else pkill -x yes || true; fi; done) & y=$!
           TEST_RUNNER_OUT="$LOOK" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" ${{ matrix.part == 'touches' && '-only-testing' || '-skip-testing' }}:Check/Check/test0Touches -resultBundlePath "$LOOK/result.xcresult" 2>&1 | tee "$LOOK/test.log" | grep -vE '^ *(cd|export|builtin-|/Applications/Xcode)' | tail -120
-          r="${PIPESTATUS[0]}"; kill $w || true; sudo chown -R "$USER" "$LOOK"; exit "$r"
+          r="${PIPESTATUS[0]}"; kill $w $y || true; pkill -x yes || true; sudo chown -R "$USER" "$LOOK"; exit "$r"
       - name: Compare the records with the photo library
         if: ${{ !cancelled() && steps.touch.outcome != 'skipped' && matrix.part != 'touches' }}
         run: |
@@ -97,12 +98,15 @@ jobs:
       - name: Switch the phone to dark
         if: ${{ !cancelled() && steps.touch.outcome != 'skipped' && matrix.part != 'touches' }}
         run: |
-          look() { sleep "$1"; xcrun simctl io "$PHONE" screenshot "$LOOK/5_$2.png" 2>/dev/null; sips -s format bmp -z 1 1 "$LOOK/5_$2.png" --out "$RUNNER_TEMP/dot.bmp" >/dev/null; echo "$2: $(xxd -p -s 54 -l 3 "$RUNNER_TEMP/dot.bmp"), the phone is $(xcrun simctl ui "$PHONE" appearance)"; }
-          app=co.antimeridian.keepskip; xcrun simctl terminate "$PHONE" $app 2>/dev/null || true
-          xcrun simctl ui "$PHONE" appearance light; xcrun simctl launch "$PHONE" $app; look 25 light
-          xcrun simctl ui "$PHONE" appearance dark; look 6 turned
-          xcrun simctl terminate "$PHONE" $app; xcrun simctl launch "$PHONE" $app; look 20 started
-          xcrun simctl ui "$PHONE" appearance light; look 6 back
+          # How bright the top of the screen is, from 0 to 255. Settings tells whether the phone itself has changed, because the simulator sometimes stays light.
+          bright() { sleep "$1"; xcrun simctl io "$PHONE" screenshot "$LOOK/5_$2.png" 2>/dev/null; sips -s format bmp -z 20 10 "$LOOK/5_$2.png" --out "$RUNNER_TEMP/top.bmp" >/dev/null; python3 -c 'import struct, sys; b = open(sys.argv[1], "rb").read(); o, = struct.unpack_from("<I", b, 10); h, = struct.unpack_from("<i", b, 22); n = struct.unpack_from("<H", b, 28)[0] // 8; row = (10 * n + 3) // 4 * 4; p = o + (0 if h < 0 else row * (abs(h) - 1)) + n; print(sum(b[p:p + 3]) // 3)' "$RUNNER_TEMP/top.bmp"; }
+          app=co.antimeridian.keepskip; set=com.apple.Preferences; go() { xcrun simctl terminate "$PHONE" "$1" 2>/dev/null || true; xcrun simctl launch "$PHONE" "$1" >/dev/null; }
+          xcrun simctl ui "$PHONE" appearance light; go $set; a=$(bright 8 light-settings); go $app; b=$(bright 20 light); echo "Light: Settings $a, Keepskip $b"
+          xcrun simctl ui "$PHONE" appearance dark; c=$(bright 8 turned); go $set; a=$(bright 8 dark-settings)
+          if [ "$a" -gt 99 ]; then echo "The simulator stayed light, so it starts again"; xcrun simctl shutdown "$PHONE"; xcrun simctl boot "$PHONE"; xcrun simctl bootstatus "$PHONE" -b >/dev/null; sleep 20; go $set; a=$(bright 20 dark-settings); go $app; sleep 30; c=-1; fi
+          go $app; b=$(bright 20 dark); echo "Dark: Settings $a, Keepskip $b, and $c when it was open (-1: not known)"
+          [ "$a" -lt 100 ] || { echo "::warning::The simulator can't be switched to dark"; exit 0; }
+          [ "$b" -lt 100 ] && [ "$c" -lt 100 ]
       - name: Keep the logs
         if: always()
         run: |

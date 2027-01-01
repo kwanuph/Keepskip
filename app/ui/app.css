@@ -438,7 +438,6 @@ kbd { display: inline-block; min-width: 32px; height: 30px; padding: 0 9px; bord
 .tag.pk { height: 48px; padding: 0 20px 0 12px; border-radius: 99px; --tn: .46; --bl: 6px; display: flex; align-items: center; gap: 10px; font-size: 18px; transition: background .16s; }
 .tag.pk i { font-style: normal; font-weight: var(--w); color: var(--sub); font-variant-numeric: tabular-nums; margin-left: -3px; } .tag.pk.wet i { color: inherit; } .tag.pk .ck { display: block; width: 26px; height: 26px; }
 .tag.pk:not(.on) .ck { background: none; stroke: #0000; box-shadow: inset 0 0 0 2px var(--ring); } .tag.pk.on .ck { background: var(--fill); box-shadow: none; }
-.tag.pk.on span.ck { background: var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 12.5l3.8 3.8 7.4-8'/%3E%3C/svg%3E") center / contain no-repeat content-box; background-clip: border-box; }
 .tag.pk.on { --tn: .72; } [data-theme=dark] .tag.pk { --tn: .08; } [data-theme=dark] .tag.pk.on { --tn: .2; }
 .flow { position: absolute; z-index: 2; right: 24px; bottom: 24px; width: 460px; max-height: calc(100% - 48px); display: flex; flex-direction: column; border-radius: 32px; padding: 26px 26px 24px; animation: up .4s var(--out) both; }
 .flow.still { animation: none; } .flow.tall { top: 84px; } /* Below the settings button */
