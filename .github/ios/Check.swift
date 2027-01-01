@@ -269,4 +269,21 @@ final class Check: XCTestCase {
         sleep(6)
         shot("auto-again")
     }
+
+    /// Right after it starts, the app is at its busiest: photos arrive, folder names fade in, and new photos are looked for. Every tap has to count, at any moment of that.
+    func test5Taps() {
+        let settings = button("Settings"), close = button("Close")
+        var lost: [Int] = []
+        for n in 0..<8 {
+            app.launch()
+            see(settings, "Settings", within: 180)
+            usleep(UInt32(n) * 350_000)
+            settings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            if close.waitForExistence(timeout: 30) { continue }
+            lost.append(n + 1)
+            shot("lost\(n + 1)")
+        }
+        print("== Taps right after the start: \(8 - lost.count) of 8 counted")
+        XCTAssertTrue(lost.isEmpty, "These taps got lost: \(lost)")
+    }
 }

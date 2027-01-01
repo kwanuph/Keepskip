@@ -11,7 +11,7 @@ function snug() { // If a narrow window or a long language overflows, tighten th
   const f = $('.foot', ui), a = $('.acts', ui), b = $('.brand', ui), m = $('.tub.many', ui); if (m && m.scrollWidth > m.clientWidth + 1) m.classList.add('t1'); const w = $('.cw', ui), g = PH && $('.go2', ui); if (g) for (const c of ['bare', 'two']) if ([...g.children].some(tight)) g.classList.add(c); /* On a phone these buttons shrink instead of overflowing */ const k = PH && $('.low2', ui); if (k && [...k.children].some(tight)) k.classList.add('slim2'); if (f) for (const c of ['t1', 't2', 't3']) if ([f, w].some(e => e && e.scrollWidth > e.clientWidth + 1)) f.classList.add(c);
   if (a && b && b.getBoundingClientRect().right > a.getBoundingClientRect().left) b.classList.add('slim'); const n = $('.hd', ui); if (PH && a && n) n.style.maxWidth = $$(':scope > *', a).reduce((x, e) => Math.min(x, e.getBoundingClientRect().left), W) - n.getBoundingClientRect().left - 8 + 'px';
 }
-// A press only counts if its button is still there on release, and a redraw makes new buttons. So while one is held, redrawing the same screen waits for the release. iOS sends the click up to half a second after the finger lifts.
+// A press only counts if its button is still there on release, and a redraw makes new buttons. So while one is held, redrawing the same screen waits for the release.
 let grip = null; const where3 = () => [S.view, S.fs, S.mode, S.p, S.i, S.g, S.many, S.burst, S.tour], letGo = () => { const g = grip; grip = null; if (!g) return; clearTimeout(g.t); g.due.forEach(fn => fn()); };
 function afterPress(fn) { // Whether fn has to wait. If the screen itself changed, the press was meant for the old one, so nothing waits.
   if (!grip) return false; if (where3().some((x, i) => x !== grip.at[i])) { grip.due.delete(fn); letGo(); return false; } grip.due.add(fn); return true;
@@ -19,6 +19,17 @@ function afterPress(fn) { // Whether fn has to wait. If the screen itself change
 addEventListener('pointerdown', e => { if (!e.target.closest?.('button')) return; clearTimeout(grip?.t); grip = { at: where3(), due: grip?.due || new Set(), t: setTimeout(letGo, 4000) }; }, true);
 addEventListener('pointerup', e => { if (!grip) return; clearTimeout(grip.t); grip.t = setTimeout(letGo, e.pointerType === 'mouse' ? 60 : 1000); }, true); addEventListener('pointercancel', letGo, true);
 addEventListener('click', () => { const g = grip; grip = null; if (g) { clearTimeout(g.t); if (g.due.size) setTimeout(() => g.due.forEach(fn => fn())); } }, true); // The button does its work first
+// iOS drops a tap when anything that can be pressed appears during it, because on the web that's often a menu that opened on hover. Folder names are buttons that fade in all the time. So a touch is turned into a click here, as soon as the finger lifts.
+let tap1 = null, rolled = [null, -1e4]; const types1 = 'input, textarea, select, label, a';
+addEventListener('scroll', e => { rolled = [e.target, performance.now()]; if (tap1 && e.target.contains(tap1.on)) tap1 = null; }, true);
+addEventListener('touchstart', e => { const t = e.changedTouches[0]; tap1 = e.touches.length > 1 || performance.now() - rolled[1] < 80 && rolled[0].contains(e.target) || e.target.closest(types1) ? null : { on: e.target, x: t.clientX, y: t.clientY }; }, { capture: true, passive: true }); // A touch that stops a moving list isn't a tap
+addEventListener('touchcancel', () => { tap1 = null; }, true);
+addEventListener('touchend', e => {
+  const d = tap1, t = e.changedTouches[0], x = t.clientX, y = t.clientY; tap1 = null; if (!d || e.defaultPrevented || !e.cancelable || e.touches.length || !d.on.isConnected) return;
+  const b = d.on.closest('button'), r = b?.getBoundingClientRect(); if (r ? x < r.left - 8 || x > r.right + 8 || y < r.top - 8 || y > r.bottom + 8 : Math.hypot(x - d.x, y - d.y) > 10) return;
+  e.preventDefault(); const a = document.activeElement; if (a?.matches('input, textarea')) a.blur(); // As the browser does
+  (b || d.on).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1, clientX: x, clientY: y }));
+}, { passive: false });
 function draw() {
   if (afterPress(draw)) return;
   const v = S.view, ks = $('.kinds > div', ui)?.scrollLeft || 0, p = v === 'sort' ? S.p : v === 'one' ? S.list[S.i] : null, n = v === 'sort' ? S.q.reduce((a, p) => a + !p.skip, 0) : S.n; noMenu(); if (S.many && (!spread() || v === 'one')) { S.many = false; if (v !== 'sort') S.sel = new Set(); } stage.dataset.view = v; let h = ''; const count = reel(n, num); untip();
