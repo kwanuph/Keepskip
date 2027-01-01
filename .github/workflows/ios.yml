@@ -33,10 +33,10 @@ jobs:
   simulator:
     runs-on: macos-26
     timeout-minutes: 60
-    strategy: # Only while looking for the cause of loading that stops at 0. all: with the fix, one: the photos are read one by one as well, touches: without the fix, with the touches written on the screen
+    strategy: # Only while looking for causes. all and again: the app as it is, twice, as loading used to stop at 0 only sometimes. touches: without the fix for that, with the touches written on the screen
       fail-fast: false
       matrix:
-        part: [all, one, touches]
+        part: [all, again, touches]
     defaults:
       run:
         working-directory: app
@@ -56,7 +56,6 @@ jobs:
       - name: Build the app
         run: |
           case ${{ matrix.part }} in
-            one) sed -i '' 's/let metas: Vec<Meta> = new.par_iter()/let metas: Vec<Meta> = new.iter()/' src-tauri/src/store.rs ;;
             touches) cat ../.github/ios/trace.js >> ui/input.js; sed -i '' 's/^    open();$//' src-tauri/src/library.rs ;;
           esac
           git diff --stat
@@ -74,6 +73,8 @@ jobs:
           for n in 1 2 3; do xcrun simctl addmedia "$id" "$m/clip.mp4"; for w in $(seq 10); do sleep 2; [ "$(have 1)" -gt 0 ] && break 2; done; echo "The video isn't in the library yet (try $n)"; done
           echo "In the library: $(have 0) photos, $(have 1) videos"; [ "$(have 1)" -gt 0 ] || echo "::warning::The sample video isn't in the library, so the video test will fail"
           a=$(find src-tauri/gen/apple/build ~/Library/Developer/Xcode/DerivedData -name 'Keepskip.app' -type d 2>/dev/null | head -1); echo "$a"; plutil -p "$a/Info.plist"; plutil -extract NSPhotoLibraryUsageDescription raw "$a/Info.plist"; xcrun simctl install "$id" "$a"
+          # The first start can take longer than the test waits
+          xcrun simctl launch "$id" co.antimeridian.keepskip; sleep 45; xcrun simctl io "$id" screenshot "$s/0_00_first.png"; xcrun simctl terminate "$id" co.antimeridian.keepskip || true
           echo "PHONE=$id" >> "$GITHUB_ENV"; echo "LOOK=$s" >> "$GITHUB_ENV"
       - name: Load, sort and delete with real touches
         id: touch
@@ -92,6 +93,15 @@ jobs:
           # Every folder in the app is an album with the same name. Trip was deleted again, so its album is gone too.
           albums=$(sqlite3 "$lib" 'select ZTITLE from ZGENERICALBUM where ZKIND = 2 and ZTRASHEDSTATE = 0' | sort); folders=$(sqlite3 "$db" 'select name from folder' | sort); echo "Albums: $albums"; echo "Folders: $folders"; [ -n "$albums" ] && [ "$albums" = "$folders" ]
           sqlite3 -header "$db" 'select * from file limit 30' || true
+      - name: Switch the phone to dark
+        if: ${{ !cancelled() && steps.touch.outcome != 'skipped' && matrix.part != 'touches' }}
+        run: |
+          look() { sleep "$1"; xcrun simctl io "$PHONE" screenshot "$LOOK/5_$2.png" 2>/dev/null; sips -s format bmp -z 1 1 "$LOOK/5_$2.png" --out "$RUNNER_TEMP/dot.bmp" >/dev/null; echo "$2: $(xxd -p -s 54 -l 3 "$RUNNER_TEMP/dot.bmp"), the phone is $(xcrun simctl ui "$PHONE" appearance)"; }
+          app=co.antimeridian.keepskip; xcrun simctl terminate "$PHONE" $app 2>/dev/null || true
+          xcrun simctl ui "$PHONE" appearance light; xcrun simctl launch "$PHONE" $app; look 25 light
+          xcrun simctl ui "$PHONE" appearance dark; look 6 turned
+          xcrun simctl terminate "$PHONE" $app; xcrun simctl launch "$PHONE" $app; look 20 started
+          xcrun simctl ui "$PHONE" appearance light; look 6 back
       - name: Keep the logs
         if: always()
         run: |

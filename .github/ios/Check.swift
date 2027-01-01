@@ -29,9 +29,9 @@ final class Check: XCTestCase {
         pick(names.map { NSPredicate(format: "label BEGINSWITH %@", $0) }, side ?? app)
     }
 
-    /// Buttons that stay pressed count as switches
+    /// Buttons that stay pressed count as switches, and the ones in a menu as menu items
     func pick(_ names: [NSPredicate], _ side: XCUIApplication) -> XCUIElement {
-        let kinds = [XCUIElement.ElementType.button, .switch, .toggle].map { NSPredicate(format: "elementType == %d", $0.rawValue) }
+        let kinds = [XCUIElement.ElementType.button, .switch, .toggle, .menuItem].map { NSPredicate(format: "elementType == %d", $0.rawValue) }
         let all = [NSCompoundPredicate(orPredicateWithSubpredicates: kinds), NSCompoundPredicate(orPredicateWithSubpredicates: names)]
         return side.descendants(matching: .any).matching(NSCompoundPredicate(andPredicateWithSubpredicates: all)).firstMatch
     }
@@ -46,6 +46,15 @@ final class Check: XCTestCase {
         see(e, what, within: within)
         e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         sleep(2)
+    }
+
+    /// A tap can get lost while the simulator is busy, so this taps again if nothing came of it
+    func press(_ e: XCUIElement, _ what: String, until next: XCUIElement, _ name: String) {
+        for _ in 0..<3 {
+            press(e, what)
+            if next.waitForExistence(timeout: 10) { return }
+        }
+        see(next, name)
     }
 
     /// Swipes the photo the way a thumb does
@@ -77,6 +86,7 @@ final class Check: XCTestCase {
         sleep(4)
         let video = button("Videos")
         print("== frames: window \(app.frame), Videos \(video.frame), Photos \(button("Photos").frame), Next \(button("Next").frame)")
+        for v in app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES 'V[A-K]'")).allElementsBoundByIndex { print("== \(v.label) \(v.elementType.rawValue) \(v.frame)") }
         heard("before")
         press(video, "Videos")
         heard("by-frame")
@@ -95,13 +105,16 @@ final class Check: XCTestCase {
         print("== value \(String(describing: video.value))")
         if video.value as? String != "1" { at(295, 340).tap(); sleep(2) }
 
-        press(button("Next"), "Next")
+        press(button("Next"), "Next", until: button("Allow Full Access", "Allow Access to All", on: system), "the photo permission")
         press(button("Allow Full Access", "Allow Access to All", on: system), "the photo permission")
         see(button("Start sorting"), "Start sorting", within: 90)
         sleep(2)
+        let pics = { print("== \(self.app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'PICS'")).firstMatch.label)") }
+        pics()
         press(button("Start sorting"), "Start sorting")
         expect("Keep")
         sleep(1)
+        pics()
         at(201, 380).tap()
         sleep(3)
         heard("photo")
@@ -142,11 +155,20 @@ final class Check: XCTestCase {
         see(button("Next"), "Next", within: 180)
         sleep(2)
         shot("start")
-        press(button("Videos"), "Videos")
+        let videos = button("Videos")
+        press(videos, "Videos")
         shot("chosen")
-        print("Videos is checked: \(String(describing: button("Videos").value))")
-        press(button("Next"), "Next")
-        press(button("Allow Full Access", "Allow Access to All", on: system), "the photo permission")
+        print("Videos is checked: \(String(describing: videos.value)), at \(videos.frame)")
+        if videos.value as? String != "1" {
+            continueAfterFailure = true
+            XCTFail("Tapping Videos didn’t choose it. Its frame is \(videos.frame)")
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 295, dy: 340)).tap()
+            sleep(1)
+            continueAfterFailure = false
+        }
+        let allow = button("Allow Full Access", "Allow Access to All", on: system)
+        press(button("Next"), "Next", until: allow, "the photo permission")
+        press(allow, "the photo permission")
         see(button("Start sorting"), "Start sorting", within: 90)
         sleep(2)
         shot("loaded")
@@ -217,10 +239,12 @@ final class Check: XCTestCase {
         sleep(2)
         shot("again")
         XCUIDevice.shared.appearance = .dark
-        sleep(2)
+        sleep(4)
+        print("The phone is set to \(XCUIDevice.shared.appearance.rawValue), where 2 is dark")
         shot("dark")
 
         // The folder is an album, so iOS asks before it goes
+        print("Trip is at \(button("Trip").frame)")
         press(button("Trip"), "the folder")
         shot("trip")
         press(button("More"), "More")
