@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [ios]
-    paths-ignore: ['.github/workflows/open.yml', '.github/ios/open/**']
+    paths-ignore: ['.github/workflows/*', '.github/ios/open/**', '.github/ios/phone.sh']
 permissions:
   contents: read
 concurrency:
