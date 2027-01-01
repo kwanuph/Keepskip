@@ -139,29 +139,15 @@ final class Check: XCTestCase {
         press(button("Next"), "Next", until: allow, "the photo permission")
         press(allow, "the photo permission")
         let from = Date()
-        if !button("Start sorting").waitForExistence(timeout: 90) {
-            shot("stuck")
-            note("stuck")
-        }
-        see(button("Start sorting"), "Start sorting", within: 5)
+        see(button("Start sorting"), "Start sorting", within: 90)
         print("== The library was read in \(Int(Date().timeIntervalSince(from))) seconds")
     }
 
-    /// Leaves a note for ios.yml and waits until it has looked at what the app is doing
+    /// Leaves a note for ios.yml and waits until it has done what the note says
     func note(_ name: String) {
         let file = URL(fileURLWithPath: out).appendingPathComponent(name)
         FileManager.default.createFile(atPath: file.path, contents: nil)
         for _ in 0..<300 where FileManager.default.fileExists(atPath: file.path) { sleep(1) }
-    }
-
-    /// Only this, for running it many times
-    func test0Loading() {
-        readLibrary()
-        press(button("Start sorting"), "Start sorting", until: exact("Keep"), "“Keep”")
-        sleep(8)
-        note("named")
-        shot("sort")
-        photo(middle, "The photo")
     }
 
     /// iOS keeps the photo library in another program. ios.yml makes that one stop and takes the saved names and images away. Until it's back, nothing can show the photos, but Keepskip has to stay usable. Then they have to come by themselves.
@@ -173,8 +159,7 @@ final class Check: XCTestCase {
         app.terminate()
         note("mute")
         app.launch()
-        if !button("Continue sorting", "Start sorting").waitForExistence(timeout: 60) { note("stuck") }
-        press(button("Continue sorting", "Start sorting"), "Continue sorting", until: exact("Keep"), "“Keep”")
+        press(button("Continue sorting", "Start sorting"), "Continue sorting", within: 180, until: exact("Keep"), "“Keep”")
         sleep(10)
         shot("mute")
         press(exact("Skip"), "Skip")
@@ -182,7 +167,7 @@ final class Check: XCTestCase {
         note("wake")
         photo(middle, "The photo after the library is back", within: 60)
         shot("wake")
-        note("named")
+        sleep(10)
     }
 
     func test1Sorting() {

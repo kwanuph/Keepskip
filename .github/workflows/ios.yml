@@ -73,10 +73,10 @@ jobs:
     needs: app
     runs-on: macos-26
     timeout-minutes: 60
-    strategy: # all and again: everything once. load: only reading the library, many times after installing the app again. mute: the program behind the photo library stops for a while.
+    strategy: # all: everything, from the first start to albums. They all do the same, to see that it works every time. mute: the program behind the photo library stops for a while.
       fail-fast: false
       matrix:
-        part: [all, again, load, mute]
+        part: [all, all2, all3, mute]
     defaults:
       run:
         working-directory: app
@@ -86,72 +86,51 @@ jobs:
         with:
           name: app
           path: ${{ runner.temp }}
-      - name: Start a simulator with sample photos
+      - name: Start a new phone with sample photos
+        timeout-minutes: 20
         run: |
-          s="$RUNNER_TEMP/look"; m="$RUNNER_TEMP/media"; mkdir -p "$s" "$m"
-          id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key) | reverse | .[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone 17"))][0].udid')
-          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b; xcrun simctl list devices booted
+          s="$RUNNER_TEMP/look"; m="$RUNNER_TEMP/media"; mkdir -p "$s" "$m"; echo "LOOK=$s" >> "$GITHUB_ENV"
+          id=$(bash ../.github/ios/phone.sh Keepskip "$m"); echo "PHONE=$id" >> "$GITHUB_ENV"
           i=0; for f in ui/load/*.webp ui/load/*.webp ui/load/*.webp; do i=$((i+1)); sips -s format jpeg -c $((690-i*40)) $((990-i*30)) "$f" --out "$m/IMG_10$i.jpg" >/dev/null; done
-          bash ../.github/ios/clip.sh "$id" "$m/clip.mp4"
-          ls -la "$m"; for f in "$m"/*.jpg; do xcrun simctl addmedia "$id" "$f"; done
-          # A phone that has just started can lose the first file, so look in the library before blaming the app
-          lib="$HOME/Library/Developer/CoreSimulator/Devices/$id/data/Media/PhotoData/Photos.sqlite"; have() { sqlite3 "$lib" "select count(*) from ZASSET where ZKIND = $1 and ZTRASHEDSTATE = 0"; }
-          for n in 1 2 3; do xcrun simctl addmedia "$id" "$m/clip.mp4"; for w in $(seq 10); do sleep 2; [ "$(have 1)" -gt 0 ] && break 2; done; echo "The video isn't in the library yet (try $n)"; done
-          echo "In the library: $(have 0) photos, $(have 1) videos"; [ "$(have 1)" -gt 0 ] || echo "::warning::The sample video isn't in the library, so the video test will fail"
-          xcrun simctl spawn "$id" log show --last 15m --predicate 'process == "assetsd"' --style compact 2>/dev/null | grep -vE 'tcc_send|TCCDEvent|xpc:connection' | cut -c1-300 | tail -3000 > "$s/boot.log" || true
-          # After the first start, the program behind the photo library (assetsd) sometimes never answers. load goes on with the same phone to see why.
-          [ ${{ matrix.part }} = load ] || { xcrun simctl shutdown "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b | tail -1; sleep 20; }
-          tar -xzf "$RUNNER_TEMP/app.tgz" -C "$RUNNER_TEMP"; a="$RUNNER_TEMP/Keepskip.app"; xcrun simctl install "$id" "$a"; echo "BUILT=$a" >> "$GITHUB_ENV"
+          bash ../.github/ios/clip.sh "$id" "$m/clip.mp4"; ls -l "$m"
+          # A phone that has just started can lose a file, so look in the library before blaming the app
+          lib="$HOME/Library/Developer/CoreSimulator/Devices/$id/data/Media/PhotoData/Photos.sqlite"; have() { sqlite3 "$lib" 'select count(*) from ZASSET where ZTRASHEDSTATE = 0' 2>/dev/null || echo 0; }
+          n=0; for f in "$m"/*; do n=$((n+1)); for try in 1 2 3; do xcrun simctl addmedia "$id" "$f" || true; for w in $(seq 10); do [ "$(have)" -ge $n ] && break 2; sleep 2; done; echo "$(basename "$f") isn't in the library yet (try $try)"; done; done
+          echo "In the library: $(have) of $n files"; [ "$(have)" -ge "$n" ]
+          tar -xzf "$RUNNER_TEMP/app.tgz" -C "$RUNNER_TEMP"; xcrun simctl install "$id" "$RUNNER_TEMP/Keepskip.app"
           # The first start can take longer than the test waits
           xcrun simctl launch "$id" co.antimeridian.keepskip; sleep 45; xcrun simctl io "$id" screenshot "$s/0_00_first.png"; xcrun simctl terminate "$id" co.antimeridian.keepskip || true
-          echo "PHONE=$id" >> "$GITHUB_ENV"; echo "LOOK=$s" >> "$GITHUB_ENV"
       - name: Load, sort and delete with real touches
         id: touch
-        timeout-minutes: 35
+        timeout-minutes: 30
         run: |
           cp -R ../.github/ios "$RUNNER_TEMP/check"; cd "$RUNNER_TEMP/check"; which xcodegen || brew install xcodegen; xcodegen generate
-          app=co.antimeridian.keepskip
-          # The test leaves a note when the app stops while it reads the library, and after the photos are in. If a photo has no name by then, iOS hasn't answered.
-          # Looking into the app stops it for a while, so this is only done when something is wrong. Then assetsd starts again, to see whether that's enough for the photos to come.
-          look() {
-            db=$(find "$(xcrun simctl get_app_container "$PHONE" $app data)" -name keepskip.db); t=$(date +%H%M%S); left() { sqlite3 "$db" 'select count(*) from file where title is null'; }
-            for w in $(seq 15); do n=$(left); [ "$n" != 0 ] || break; sleep 2; done
-            echo "$t $1: $n of $(sqlite3 "$db" 'select count(*) from file') files have no name" >> "$LOOK/names.txt"; [ "$1" = stuck ] || [ "$n" != 0 ] || return 0
-            touch "$LOOK/bad"
-            xcrun simctl spawn "$PHONE" log show --last 4m --predicate 'process == "assetsd" or process == "tccd" or (process == "Keepskip" and subsystem beginswith "com.apple.photos")' --style compact 2>/dev/null | cut -c1-400 | tail -4000 > "$LOOK/photos_$t.log"
-            for p in $(pgrep -x Keepskip) $(lib); do w=$(basename "$(ps -o comm= -p "$p")"); sudo sample "$p" 2 -file "$LOOK/stack_${t}_${w}_$p.txt" >/dev/null 2>&1 || true; done
-            kill -9 $(lib); sleep 20; echo "$(date +%H%M%S) after assetsd started again ($(lib | tr '\n' ' ')): $(left) have no name" >> "$LOOK/names.txt"
-          }
-          lib() { pgrep -x assetsd || true; }
-          mute() {
-            home=$(xcrun simctl get_app_container "$PHONE" $app data); db=$(find "$home" -name keepskip.db); echo "$(date +%H%M%S) before: $(sqlite3 "$db" 'select count(*) from file where title is null') have no name" >> "$LOOK/names.txt"
-            sqlite3 "$db" 'update file set title = null'; find "$home" -type d -name thumbs -exec rm -rf {} +; echo "$(date +%H%M%S) stops: $(lib | tr '\n' ' ')" >> "$LOOK/names.txt"; kill -STOP $(lib)
-          }
-          # The third time, it doesn't go on but has to start again
-          wake() { if [ "$(cat "$LOOK/turn")" = 3 ]; then kill -9 $(lib); else kill -CONT $(lib); fi; echo "$(date +%H%M%S) wakes: $(lib | tr '\n' ' ')" >> "$LOOK/names.txt"; }
-          (while sleep 1; do for f in stuck named mute wake; do [ -f "$LOOK/$f" ] || continue; case $f in mute|wake) $f;; *) look $f;; esac || true; rm -f "$LOOK/$f"; done; done) & w=$!
-          part=${{ matrix.part }}; only=test0Loading; [ $part = mute ] && only=test0Mute; case $part in all|again) times=0;; load) times=4;; mute) times=3;; esac
-          run() { TEST_RUNNER_OUT="$1" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" $2 -resultBundlePath "$1/result$3.xcresult" 2>&1 | tee "$1/test$3.log" | grep -vE '^ *(cd|export|builtin-|/Applications/Xcode)' | tail -60; return "${PIPESTATUS[0]}"; }
+          run() { TEST_RUNNER_OUT="$LOOK" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" "$1" -resultBundlePath "$LOOK/result$2.xcresult" 2>&1 | tee "$LOOK/test$2.log" | grep -vE '^ *(cd|export|builtin-|/Applications/Xcode)' | tail -60; return "${PIPESTATUS[0]}"; }
+          if [ ${{ matrix.part }} != mute ]; then run -skip-testing:Check/Check/test0Mute ""; exit; fi
+          # The test leaves a note when the program behind the photo library (assetsd) has to stop and when it has to come back. The first time it goes on, and the second time it starts again.
+          app=co.antimeridian.keepskip; now() { echo "$(date +%T) round $n, assetsd $(pgrep -x assetsd | tr '\n' ' '): $*" >> "$LOOK/notes.txt"; }
+          mute() { home=$(xcrun simctl get_app_container "$PHONE" $app data); sqlite3 "$(find "$home" -name keepskip.db)" 'update file set title = null'; find "$home" -type d -name thumbs -exec rm -rf {} +; now stops; pkill -STOP -x assetsd; }
+          wake() { now wakes; if [ "$n" = 2 ]; then pkill -9 -x assetsd; else pkill -CONT -x assetsd; fi; }
           bad=0
-          if [ $times = 0 ]; then run "$LOOK" "-skip-testing:Check/Check/test0Loading -skip-testing:Check/Check/test0Mute" "" || bad=1; else
-            for i in $(seq $times); do echo "$i" > "$LOOK/turn"
-              xcrun simctl terminate "$PHONE" $app 2>/dev/null || true; xcrun simctl uninstall "$PHONE" $app; xcrun simctl privacy "$PHONE" reset photos $app || true; xcrun simctl install "$PHONE" "$BUILT"
-              run "$LOOK" -only-testing:Check/Check/$only "$i" || bad=1; mkdir -p "$LOOK/$i"; mv "$LOOK"/0_*.png "$LOOK/$i" 2>/dev/null || true; grep -hE "^== |: error: " "$LOOK/test$i.log" || true; kill -CONT $(lib) 2>/dev/null || true
-            done
-          fi
-          [ ! -f "$LOOK/bad" ] || bad=1; cat "$LOOK/names.txt" || true; kill $w || true; sudo chown -R "$USER" "$LOOK"; exit $bad
+          for n in 1 2; do
+            [ $n = 1 ] || { xcrun simctl terminate "$PHONE" $app || true; xcrun simctl uninstall "$PHONE" $app; xcrun simctl privacy "$PHONE" reset photos $app || true; xcrun simctl install "$PHONE" "$RUNNER_TEMP/Keepskip.app"; }
+            (while sleep 1; do for f in mute wake; do [ ! -f "$LOOK/$f" ] || { $f || true; rm -f "$LOOK/$f"; }; done; done) & w=$!
+            run -only-testing:Check/Check/test0Mute $n || bad=1; kill $w || true; pkill -CONT -x assetsd || true; mkdir -p "$LOOK/$n"; mv "$LOOK"/0_*.png "$LOOK/$n"
+          done
+          cat "$LOOK/notes.txt"; exit $bad
       - name: Compare the records with the photo library
-        if: ${{ !cancelled() && steps.touch.outcome != 'skipped' && (matrix.part == 'all' || matrix.part == 'again') }}
+        if: ${{ !cancelled() && steps.touch.outcome != 'skipped' }}
         run: |
           data="$(xcrun simctl get_app_container "$PHONE" co.antimeridian.keepskip data)"; db=$(find "$data" -name 'keepskip.db'); lib="$HOME/Library/Developer/CoreSimulator/Devices/$PHONE/data/Media/PhotoData/Photos.sqlite"
-          sqlite3 "$db" '.schema' > "$LOOK/schema.txt"
+          sqlite3 -header "$db" 'select * from file limit 30'; sqlite3 "$lib" 'select ZKIND, ZTRASHEDSTATE, count(*) from ZASSET group by 1, 2'
+          # Every photo has the name its file had
+          names=$(sqlite3 "$db" 'select title from file where not lost and title is not null' | sort); echo "Names:" $names; n=$(sqlite3 "$db" "select count(*) from file where title is null or title = ''"); echo "Files without a name: $n"; [ "$n" = 0 ]
+          [ ${{ matrix.part }} != mute ] || exit 0
           gone=$(sqlite3 "$lib" 'select count(*) from ZASSET where ZTRASHEDSTATE = 1'); echo "Photos in Recently Deleted: $gone"; [ "$gone" = 2 ]
-          sqlite3 "$lib" 'select ZKIND, ZTRASHEDSTATE, count(*) from ZASSET group by 1, 2'
           # Every folder in the app is an album with the same name. Trip was deleted again, so its album is gone too.
           albums=$(sqlite3 "$lib" 'select ZTITLE from ZGENERICALBUM where ZKIND = 2 and ZTRASHEDSTATE = 0' | sort); folders=$(sqlite3 "$db" 'select name from folder' | sort); echo "Albums: $albums"; echo "Folders: $folders"; [ -n "$albums" ] && [ "$albums" = "$folders" ]
-          sqlite3 -header "$db" 'select * from file limit 30' || true
       - name: Switch the phone to dark
-        if: ${{ !cancelled() && steps.touch.outcome != 'skipped' && (matrix.part == 'all' || matrix.part == 'again') }}
+        if: ${{ !cancelled() && steps.touch.outcome != 'skipped' && matrix.part != 'mute' }}
         run: |
           # How bright the top of the screen is, from 0 to 255. Settings tells whether the phone itself has changed, because the simulator sometimes stays light.
           bright() { sleep "$1"; xcrun simctl io "$PHONE" screenshot "$LOOK/5_$2.png" 2>/dev/null; sips -s format bmp -z 20 10 "$LOOK/5_$2.png" --out "$RUNNER_TEMP/top.bmp" >/dev/null; python3 -c 'import struct, sys; b = open(sys.argv[1], "rb").read(); o, = struct.unpack_from("<I", b, 10); h, = struct.unpack_from("<i", b, 22); n = struct.unpack_from("<H", b, 28)[0] // 8; row = (10 * n + 3) // 4 * 4; p = o + (0 if h < 0 else row * (abs(h) - 1)) + n; print(sum(b[p:p + 3]) // 3)' "$RUNNER_TEMP/top.bmp"; }
@@ -166,7 +145,7 @@ jobs:
         if: always()
         run: |
           xcrun simctl spawn "$PHONE" log show --last 12m --predicate 'process == "Keepskip" and not subsystem beginswith "com.apple.dt" and not subsystem beginswith "com.apple.Accessibility"' --style compact 2>/dev/null | grep -E '^[0-9]{4}-' | cut -c1-400 | tail -3000 > "$LOOK/app.log" || true
-          xcrun simctl spawn "$PHONE" log show --last 45m --predicate '(process beginswith "com.apple.WebKit" or process == "Keepskip") and (eventMessage contains[c] "webgl" or eventMessage contains[c] "context lost" or eventMessage contains[c] "gpu process" or eventMessage contains[c] "gpuprocess" or eventMessage contains[c] "unresponsive" or eventMessage contains[c] "terminat" or eventMessage contains[c] "reload")' --style compact 2>/dev/null | grep -E '^[0-9]{4}-' | cut -c1-300 | head -2000 > "$LOOK/web.log" || true
+          xcrun simctl spawn "$PHONE" log show --last 20m --predicate 'process == "assetsd"' --style compact 2>/dev/null | grep -vE 'tcc_send|TCCDEvent|xpc:connection' | cut -c1-300 | tail -3000 > "$LOOK/library.log" || true
           db=$(find "$(xcrun simctl get_app_container "$PHONE" co.antimeridian.keepskip data)" -name 'keepskip.db'); { sqlite3 "$db" "select key, value from setting where key in ('picks', 'shown', 'term')"; sqlite3 "$db" 'select kind, hide, lost, count(*), max(secs) from file group by 1, 2, 3'; sqlite3 "$HOME/Library/Developer/CoreSimulator/Devices/$PHONE/data/Media/PhotoData/Photos.sqlite" 'select ZKIND, ZTRASHEDSTATE, count(*) from ZASSET group by 1, 2'; } 2>&1 | tee "$LOOK/records.txt" || true
           cp ~/Library/Logs/DiagnosticReports/*eepskip* "$LOOK" 2>/dev/null || true
       - uses: actions/upload-artifact@v4

@@ -9,7 +9,7 @@ ask() {
 }
 log() { xcrun simctl spawn "$id" log show --last 12m --predicate 'process == "assetsd" or process == "Probe" or eventMessage contains "TileDecompression"' --style compact 2>/dev/null | grep -vE 'tcc_send|TCCDEvent|xpc:connection' | cut -c1-320 | tail -6000 > "$out/$n-$1.log"; }
 look() { for p in $(pgrep -x assetsd) $(pgrep -x Probe); do sudo sample "$p" 2 -file "$out/$n-$1-$(basename "$(ps -o comm= -p "$p")")-$p.txt" >/dev/null 2>&1; done; sudo chown -R "$USER" "$out"; }
-keep=keep; [ "${how#empty}" = "$how" ] || keep=""; id=$(bash .github/ios/phone.sh "Probe $n" $keep)
+to=keep; [ "${how#empty}" = "$how" ] || { to="$RUNNER_TEMP/samples"; mkdir -p "$to"; }; id=$(bash .github/ios/phone.sh "Probe $n" "$to")
 [ -f "$m/clip.mp4" ] || bash .github/ios/clip.sh "$id" "$m/clip.mp4"
 t=$(date +%s)
 for f in "$m"/*.jpg "$m/clip.mp4"; do xcrun simctl addmedia "$id" "$f"; done

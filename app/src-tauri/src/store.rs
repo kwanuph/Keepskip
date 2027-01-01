@@ -805,12 +805,20 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
 
 /// Gives the photos read from the photo library their names, a few at a time. Each comes with whether it's the name of a screen recording.
 pub fn names(keep: &Keep, tell: &dyn Fn(Vec<(i64, String, bool)>)) -> Sql<()> {
-    let mut last = 0;
+    let (mut last, mut missed, mut twice) = (0, false, false);
     loop {
         let todo: Vec<(i64, String)> = keep.db.lock().unwrap().prepare("select id, path from file where id > ? and title is null and path like 'photos|%' order by id limit 40")?.query_map([last], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?;
-        let Some(end) = todo.last() else { return Ok(()) };
+        let Some(end) = todo.last() else {
+            if !missed || twice {
+                return Ok(());
+            }
+            (last, twice) = (0, true); // The library may have been out of reach for a moment
+            continue;
+        };
         last = end.0;
+        let asked = todo.len();
         let named: Vec<_> = todo.into_iter().filter_map(|(id, path)| library::name(&pics::asset(Path::new(&path))?).map(|n| (id, n))).collect();
+        missed |= named.len() < asked;
         let mut db = keep.db.lock().unwrap();
         let tx = db.transaction()?;
         for (id, n) in &named {
