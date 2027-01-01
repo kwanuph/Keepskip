@@ -33,6 +33,10 @@ jobs:
   simulator:
     runs-on: macos-26
     timeout-minutes: 60
+    strategy: # Only while looking for the cause of missed taps: a second simulator traces the touches
+      fail-fast: false
+      matrix:
+        part: [all, touches]
     defaults:
       run:
         working-directory: app
@@ -51,7 +55,7 @@ jobs:
           plutil -p src-tauri/gen/apple/*_iOS/Info.plist
       - name: Build the app
         run: |
-          cat ../.github/ios/trace.js >> ui/input.js # Only while looking for the cause of missed taps
+          [ ${{ matrix.part }} = all ] || cat ../.github/ios/trace.js >> ui/input.js
           npx tauri ios build --debug --target aarch64-sim --ci
       - name: Start a simulator with sample photos
         run: |
@@ -71,10 +75,10 @@ jobs:
         id: touch
         run: |
           cp -R ../.github/ios "$RUNNER_TEMP/check"; cd "$RUNNER_TEMP/check"; xcodegen generate
-          TEST_RUNNER_OUT="$LOOK" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" -only-testing:Check/Check/test0Touches -resultBundlePath "$LOOK/result.xcresult" 2>&1 | tee "$LOOK/test.log" | grep -vE '^ *(cd|export|builtin-|/Applications/Xcode)' | tail -120
+          TEST_RUNNER_OUT="$LOOK" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" ${{ matrix.part == 'all' && '-skip-testing' || '-only-testing' }}:Check/Check/test0Touches -resultBundlePath "$LOOK/result.xcresult" 2>&1 | tee "$LOOK/test.log" | grep -vE '^ *(cd|export|builtin-|/Applications/Xcode)' | tail -120
           exit "${PIPESTATUS[0]}"
       - name: Compare the records with the photo library
-        if: ${{ !cancelled() && steps.touch.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.touch.outcome != 'skipped' && matrix.part == 'all' }}
         run: |
           data="$(xcrun simctl get_app_container "$PHONE" co.antimeridian.keepskip data)"; db=$(find "$data" -name 'keepskip.db'); lib="$HOME/Library/Developer/CoreSimulator/Devices/$PHONE/data/Media/PhotoData/Photos.sqlite"
           sqlite3 "$db" '.schema' > "$LOOK/schema.txt"
@@ -92,7 +96,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: iphone
+          name: iphone-${{ matrix.part }}
           path: |
             ${{ runner.temp }}/look
             !${{ runner.temp }}/look/result.xcresult

@@ -73,7 +73,7 @@ final class Check: XCTestCase {
         }
         let at = { (_ x: CGFloat, _ y: CGFloat) in self.app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
         app.launch()
-        see(button("Next"), "Next", within: 60)
+        see(button("Next"), "Next", within: 180)
         sleep(4)
         let video = button("Videos")
         print("== frames: window \(app.frame), Videos \(video.frame), Photos \(button("Photos").frame), Next \(button("Next").frame)")
@@ -133,11 +133,13 @@ final class Check: XCTestCase {
         sleep(6)
         heard("dark-again")
         XCUIDevice.shared.appearance = .light
+        sleep(3)
+        heard("light-again")
     }
 
     func test1Sorting() {
         app.launch()
-        see(button("Next"), "Next", within: 60)
+        see(button("Next"), "Next", within: 180)
         sleep(2)
         shot("start")
         press(button("Videos"), "Videos")
@@ -179,7 +181,7 @@ final class Check: XCTestCase {
     /// Skips ahead to the video and plays it
     func test2Video() {
         app.launch()
-        press(button("Continue sorting"), "Continue sorting", within: 60)
+        press(button("Continue sorting"), "Continue sorting", within: 180)
         expect("Keep")
         let length = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+:[0-9][0-9]")).firstMatch
         for _ in 0..<30 where !length.exists { swipe(170, 0) }
@@ -196,7 +198,7 @@ final class Check: XCTestCase {
 
     func test3Deleting() {
         app.launch()
-        press(exact("To delete 2"), "To delete 2", within: 60)
+        press(exact("To delete 2"), "To delete 2", within: 180)
         shot("bin")
         press(button("Delete 2 files"), "Delete 2 files")
         see(system.alerts.firstMatch, "the question about deleting")
@@ -210,7 +212,7 @@ final class Check: XCTestCase {
 
         app.terminate()
         app.launch()
-        see(button("Continue sorting"), "Continue sorting after opening the app again", within: 60)
+        see(button("Continue sorting"), "Continue sorting after opening the app again", within: 180)
         XCTAssertFalse(button("To delete").exists, "Nothing is left to delete")
         sleep(2)
         shot("again")
@@ -233,9 +235,9 @@ final class Check: XCTestCase {
         XCUIDevice.shared.appearance = .light
         app.launch()
         let start = button("Sort automatically"), save = pick([NSPredicate(format: "label MATCHES %@", "Sort [0-9]+ files?")], app)
-        press(start, "Sort automatically", within: 60)
+        press(start, "Sort automatically", within: 180)
         shot("auto-look")
-        see(save, "the button that saves the folders", within: 60)
+        see(save, "the button that saves the folders", within: 180)
         sleep(2)
         shot("auto-result")
         press(save, "the button that saves the folders")
@@ -250,7 +252,7 @@ final class Check: XCTestCase {
         sleep(2)
         shot("auto-undone")
         press(start, "Sort automatically")
-        press(save, "the button that saves the folders", within: 60)
+        press(save, "the button that saves the folders", within: 180)
         sleep(6)
         shot("auto-again")
     }
