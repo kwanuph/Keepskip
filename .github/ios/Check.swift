@@ -64,6 +64,77 @@ final class Check: XCTestCase {
         see(exact(name), "“\(name)”", within: 8)
     }
 
+    /// Only while looking for the cause of missed taps: the same tap in different ways, with what the page heard
+    func test0Touches() {
+        continueAfterFailure = true
+        let heard = { (_ name: String) in
+            self.shot(name)
+            print("== \(name): \(self.app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'TRACE'")).firstMatch.label)")
+        }
+        let at = { (_ x: CGFloat, _ y: CGFloat) in self.app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
+        app.launch()
+        see(button("Next"), "Next", within: 60)
+        sleep(4)
+        let video = button("Videos")
+        print("== frames: window \(app.frame), Videos \(video.frame), Photos \(button("Photos").frame), Next \(button("Next").frame)")
+        heard("before")
+        press(video, "Videos")
+        heard("by-frame")
+        print("== value \(String(describing: video.value))")
+        at(295, 340).tap()
+        sleep(2)
+        heard("by-place")
+        print("== value \(String(describing: video.value))")
+        at(295, 340).press(forDuration: 0.15)
+        sleep(2)
+        heard("longer")
+        print("== value \(String(describing: video.value))")
+        at(295, 262).tap()
+        sleep(2)
+        heard("picture")
+        print("== value \(String(describing: video.value))")
+        if video.value as? String != "1" { at(295, 340).tap(); sleep(2) }
+
+        press(button("Next"), "Next")
+        press(button("Allow Full Access", "Allow Access to All", on: system), "the photo permission")
+        see(button("Start sorting"), "Start sorting", within: 90)
+        sleep(2)
+        press(button("Start sorting"), "Start sorting")
+        expect("Keep")
+        sleep(1)
+        at(201, 380).tap()
+        sleep(3)
+        heard("photo")
+        if exact("Back").exists { press(exact("Back"), "Back") }
+        swipe(0, 190)
+        press(button("Home"), "Home")
+        let folder = button("January")
+        print("== folder \(folder.frame)")
+        at(folder.frame.midX, folder.frame.minY - 40).tap()
+        sleep(2)
+        heard("folder")
+        if exact("Home").exists { press(exact("Home"), "Home") }
+        press(folder, "the folder’s name")
+        heard("name")
+
+        XCUIDevice.shared.appearance = .dark
+        sleep(4)
+        print("== appearance \(XCUIDevice.shared.appearance.rawValue)")
+        heard("dark")
+        let other = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        other.launch()
+        sleep(2)
+        shot("dark-settings")
+        app.activate()
+        sleep(3)
+        heard("dark-back")
+        app.terminate()
+        app.launch()
+        sleep(6)
+        heard("dark-again")
+        XCUIDevice.shared.appearance = .light
+    }
+
     func test1Sorting() {
         app.launch()
         see(button("Next"), "Next", within: 60)

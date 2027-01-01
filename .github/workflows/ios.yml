@@ -50,7 +50,9 @@ jobs:
           cat src-tauri/gen/apple/project.yml
           plutil -p src-tauri/gen/apple/*_iOS/Info.plist
       - name: Build the app
-        run: npx tauri ios build --debug --target aarch64-sim --ci
+        run: |
+          cat ../.github/ios/trace.js >> ui/input.js # Only while looking for the cause of missed taps
+          npx tauri ios build --debug --target aarch64-sim --ci
       - name: Start a simulator with sample photos
         run: |
           s="$RUNNER_TEMP/look"; m="$RUNNER_TEMP/media"; mkdir -p "$s" "$m"
@@ -69,7 +71,7 @@ jobs:
         id: touch
         run: |
           cp -R ../.github/ios "$RUNNER_TEMP/check"; cd "$RUNNER_TEMP/check"; xcodegen generate
-          TEST_RUNNER_OUT="$LOOK" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" -resultBundlePath "$LOOK/result.xcresult" 2>&1 | tee "$LOOK/test.log" | grep -vE '^ *(cd|export|builtin-|/Applications/Xcode)' | tail -120
+          TEST_RUNNER_OUT="$LOOK" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" -only-testing:Check/Check/test0Touches -resultBundlePath "$LOOK/result.xcresult" 2>&1 | tee "$LOOK/test.log" | grep -vE '^ *(cd|export|builtin-|/Applications/Xcode)' | tail -120
           exit "${PIPESTATUS[0]}"
       - name: Compare the records with the photo library
         if: ${{ !cancelled() && steps.touch.outcome != 'skipped' }}
