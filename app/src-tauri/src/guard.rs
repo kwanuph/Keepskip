@@ -121,6 +121,10 @@ pub fn taken(root: &Path) -> bool {
     if up.iter().any(|n| ["mobile documents", "cloudstorage", "userdata", "temp", "screenshots", "captures"].contains(&n.as_str())) {
         return false;
     }
+    // On an iPhone, every folder inside the user can pick sits deep in the system. Programs aren't among them.
+    if cfg!(target_os = "ios") {
+        return false;
+    }
     if up.iter().any(|n| SYSTEM.contains(&n.as_str())) || cfg!(target_os = "macos") && ["/System", "/usr", "/bin", "/opt", "/private/var/db"].iter().any(|p| root.starts_with(p)) {
         return true;
     }

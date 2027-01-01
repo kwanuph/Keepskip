@@ -1,7 +1,13 @@
+mod albums;
+#[cfg(target_vendor = "apple")]
+mod apple;
+mod auto;
 mod files;
 #[cfg(windows)]
 mod frame;
 mod guard;
+#[cfg_attr(not(target_os = "ios"), path = "nolibrary.rs")]
+mod library;
 mod look;
 mod notes;
 mod pics;
@@ -16,6 +22,9 @@ mod os;
 #[cfg(target_os = "macos")]
 #[path = "mac.rs"]
 mod os;
+#[cfg(target_os = "ios")]
+#[path = "ios.rs"]
+mod os;
 
 use pics::{Miss, Pool};
 use rusqlite::{Connection, OptionalExtension};
@@ -29,7 +38,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tauri::http::{Request, Response, StatusCode};
 use tauri::ipc::Channel;
 use tauri::window::Color;
-use tauri::{AppHandle, LogicalSize, Manager, State, Theme, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, State, Theme, WebviewUrl, WebviewWindowBuilder};
+#[cfg(desktop)]
+use tauri::{LogicalSize, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 /// State shared for as long as the app runs
@@ -43,6 +54,8 @@ pub struct Keep {
     /// How many deletes, moves and backups are waiting for a read to finish
     pub wait: AtomicUsize,
     pub stop: AtomicBool,
+    /// Ends a delete after the file it's on
+    pub halt: AtomicBool,
     /// Goes up by one each time a search for more folders starts or stops
     pub look: AtomicUsize,
     /// Files confirmed to bypass the Recycle Bin
@@ -65,6 +78,7 @@ type Res<T> = Result<T, String>;
 type Settings = std::collections::BTreeMap<String, String>;
 
 /// Smallest window size
+#[cfg(desktop)]
 const LEAST: (f64, f64) = (900., 560.);
 
 fn text(e: impl std::fmt::Display) -> String {
@@ -96,6 +110,13 @@ fn homes(app: &AppHandle) -> Vec<(&'static str, &'static str, Option<PathBuf>)> 
     l
 }
 
+/// A phone has one place to choose from, its photo library
+#[cfg(mobile)]
+fn places(_: &AppHandle) -> Vec<Value> {
+    vec![json!({ "id": "pic", "name": "Photo library", "path": pics::LIBRARY })]
+}
+
+#[cfg(desktop)]
 fn places(app: &AppHandle) -> Vec<Value> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -130,9 +151,9 @@ fn places(app: &AppHandle) -> Vec<Value> {
     out
 }
 
-/// Where sorted files are actually moved. Defaults to Keepskip inside the Pictures folder.
-fn root(app: &AppHandle, db: &Connection) -> PathBuf {
-    store::get(db, "root").map(PathBuf::from).unwrap_or_else(|| homes(app).into_iter().find_map(|h| h.2).unwrap_or_default().join("Keepskip"))
+/// Where new folders go if the user hasn't chosen a place and the file being sorted isn't in a real folder, like a note from an app
+fn nest(app: &AppHandle) -> PathBuf {
+    homes(app).into_iter().find_map(|h| h.2).unwrap_or_default()
 }
 
 /* ---------- Commands called by the page ---------- */
@@ -142,8 +163,7 @@ fn root(app: &AppHandle, db: &Connection) -> PathBuf {
 fn boot(app: AppHandle, keep: State<Keep>) -> Res<Value> {
     let db = keep.db.lock().unwrap();
     let set = store::settings(&db).map_err(text)?;
-    let root = root(&app, &db);
-    Ok(json!({ "os": if cfg!(windows) { "win" } else { "mac" }, "name": os::NAME, "places": places(&app), "sources": store::sources(&db).map_err(text)?, "folders": store::folders(&db).map_err(text)?, "root": root, "rootCloud": store::cloud_of(&root), "set": set, "version": app.package_info().version.to_string(), "test": std::env::var_os("KEEPSKIP_HOME").is_some() }))
+    Ok(json!({ "os": OS, "name": os::NAME, "places": places(&app), "sources": store::sources(&db).map_err(text)?, "folders": store::folders(&db).map_err(text)?, "nest": nest(&app), "set": set, "version": app.package_info().version.to_string(), "test": std::env::var_os("KEEPSKIP_HOME").is_some() }))
 }
 
 #[tauri::command(async)]
@@ -156,7 +176,53 @@ fn save(keep: State<Keep>, change: store::Change) -> Res<()> {
     store::save(&mut keep.db.lock().unwrap(), change).map_err(text)
 }
 
+/// iPhone: carries what changed in the folders over to the albums. True if the page has to ask for the folders again.
+#[tauri::command]
+async fn album(app: AppHandle) -> Res<bool> {
+    tauri::async_runtime::spawn_blocking(move || albums::push(&app.state::<Keep>()).map_err(String::from)).await.map_err(text)?
+}
+
+/// iPhone: opens the Settings app, where the user can let Keepskip see more photos. Runs on the main thread, as it isn't marked.
+#[tauri::command]
+fn permit() {
+    #[cfg(target_os = "ios")]
+    os::permit();
+}
+
 /// Opens the folder picker
+#[cfg(target_os = "ios")]
+#[tauri::command]
+async fn pick(app: AppHandle, win: tauri::WebviewWindow) -> Option<Value> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    win.with_webview(move |w| os::pick(w.view_controller(), tx)).ok()?;
+    let (path, name, pass) = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten()).await.ok()??;
+    app.state::<Keep>().db.lock().unwrap().execute("insert or replace into pass values (?, ?)", rusqlite::params![path.to_str()?, pass]).ok()?;
+    Some(json!({ "id": "my", "name": name, "cloud": store::cloud_of(&path), "path": path }))
+}
+
+/// Folders from the Files app have to be opened again each time the app starts
+#[cfg(target_os = "ios")]
+fn reopen(db: &mut Connection) -> rusqlite::Result<()> {
+    let list: Vec<(String, Vec<u8>)> = db.prepare("select path, data from pass where path in (select path from source)")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    db.execute("delete from pass", [])?;
+    for (was, pass) in list {
+        // If the folder can't be opened now, it shows as not connected and the pass is tried again next time
+        let (at, pass) = os::again(&pass).and_then(|p| Some((p.0.to_str()?.to_string(), p.2))).unwrap_or((was.clone(), pass));
+        if at != was {
+            store::moved(db, &was, &at)?;
+        }
+        db.execute("insert or replace into pass values (?, ?)", rusqlite::params![at, pass])?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn pick() -> Option<Value> {
+    None
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 async fn pick(app: AppHandle, title: String) -> Option<Value> {
     let p = tauri::async_runtime::spawn_blocking(move || app.dialog().file().set_title(title).blocking_pick_folder()).await.ok()??.into_path().ok()?;
@@ -234,11 +300,13 @@ async fn restore(app: AppHandle, title: String, kind: String) -> Res<Option<Sett
 }
 
 /// Page zoom. The minimum window size scales with it so the layout never gets too narrow.
+#[cfg(desktop)]
 #[tauri::command]
 fn zoom(win: tauri::WebviewWindow, by: f64) -> Res<()> {
     scale(&win, by).map_err(text)
 }
 
+#[cfg(desktop)]
 fn scale(win: &tauri::WebviewWindow, by: f64) -> tauri::Result<()> {
     let by = by.clamp(0.5, 2.);
     let most = room(win)?;
@@ -254,6 +322,7 @@ fn scale(win: &tauri::WebviewWindow, by: f64) -> tauri::Result<()> {
 }
 
 /// The largest page size the window's screen has room for, without the taskbar, the menu bar and the window's own title bar
+#[cfg(desktop)]
 fn room(win: &tauri::WebviewWindow) -> tauri::Result<(f64, f64)> {
     let Some(m) = win.current_monitor()?.or(win.primary_monitor()?) else { return Ok((f64::MAX, f64::MAX)) };
     let (area, out, page, k) = (m.work_area().size, win.outer_size()?, win.inner_size()?, win.scale_factor()?);
@@ -262,11 +331,13 @@ fn room(win: &tauri::WebviewWindow) -> tauri::Result<(f64, f64)> {
 }
 
 /// A side that is too long for the screen, shortened to leave a little space around the window
+#[cfg(desktop)]
 fn fit(now: f64, room: f64, least: f64) -> f64 {
     if now > room { (room - 32.).max(least).min(room) } else { now }
 }
 
 /// Moves the window back if part of it is past the edge of the screen
+#[cfg(desktop)]
 fn inside(win: &tauri::WebviewWindow) -> tauri::Result<()> {
     let Some(m) = win.current_monitor()?.or(win.primary_monitor()?) else { return Ok(()) };
     let (area, at, size) = (m.work_area(), win.outer_position()?, win.outer_size()?);
@@ -276,6 +347,7 @@ fn inside(win: &tauri::WebviewWindow) -> tauri::Result<()> {
 }
 
 /// Shrinks a window that is larger than its screen. Without this, the top and bottom are cut off on small laptops.
+#[cfg(desktop)]
 fn shrink(win: &tauri::WebviewWindow) -> tauri::Result<()> {
     let (most, now) = (room(win)?, win.inner_size()?.to_logical::<f64>(win.scale_factor()?));
     if now.width > most.0 || now.height > most.1 {
@@ -302,7 +374,7 @@ async fn look(app: AppHandle, kinds: Vec<String>, tell: Channel<(usize, f64)>) -
         {
             let db = keep.db.lock().unwrap();
             skip.extend(store::sources(&db).map_err(text)?.into_iter().map(|s| PathBuf::from(s.path)));
-            skip.push(root(&app, &db));
+            skip.extend(store::folders(&db).map_err(text)?.into_iter().filter_map(|f| f.path.map(PathBuf::from)));
         }
         let mut last = std::time::Instant::now();
         Ok(look::look(&roots, &open, &skip, &kinds, os::steam(), &mut |n, done| {
@@ -392,25 +464,6 @@ fn place(path: PathBuf) -> Option<PathBuf> {
     path.to_str()?.split_once('|').map(|(p, _)| PathBuf::from(p)).filter(|p| there(p))
 }
 
-/// Opens a folder in File Explorer or Finder: one inside a connected location, or the one sorted files are moved into. Under test it only returns the path.
-#[tauri::command(async)]
-fn unfold(keep: State<Keep>, source: i64, dir: String) -> Res<String> {
-    let root = keep.db.lock().unwrap().query_row("select path from source where id = ?", [source], |r| r.get::<_, String>(0)).map_err(|_| "gone")?;
-    let path = below(Path::new(&root), &dir).ok_or("gone")?;
-    if own().is_some() {
-        return Ok(path.to_string_lossy().into_owned());
-    }
-    // A file holding several notes stands in for a folder
-    if if path.is_dir() { os::open(&path) } else { os::reveal(&path) } { Ok(String::new()) } else { Err("busy".into()) }
-}
-
-/// A folder or file inside `root`, if it's there
-fn below(root: &Path, dir: &str) -> Option<PathBuf> {
-    let dir = Path::new(dir);
-    let path = if dir.as_os_str().is_empty() { root.to_path_buf() } else { root.join(dir) };
-    (dir.components().all(|c| matches!(c, std::path::Component::Normal(_))) && path.exists()).then_some(path)
-}
-
 /// Where new versions are published
 const RELEASES: &str = "https://github.com/kwanuph/Keepskip/releases/";
 
@@ -427,6 +480,18 @@ fn visit(url: String) -> Res<String> {
 #[tauri::command]
 async fn alike(app: AppHandle, again: bool) -> Res<Vec<Vec<i64>>> {
     tauri::async_runtime::spawn_blocking(move || store::alike(&app.state::<Keep>(), again)).await.map_err(text)?
+}
+
+/// Many small pictures in one image, for automatic sorting
+#[tauri::command]
+async fn tiles(app: AppHandle, ids: Vec<i64>, side: u32) -> Res<tauri::ipc::Response> {
+    tauri::async_runtime::spawn_blocking(move || auto::sheet(&app.state::<Keep>(), &ids, side.min(128)).map(tauri::ipc::Response::new).ok_or("off".to_string())).await.map_err(text)?
+}
+
+/// Photos that are nearly the same, the best of each group first
+#[tauri::command]
+async fn near(app: AppHandle, ids: Vec<i64>) -> Res<Vec<Vec<i64>>> {
+    tauri::async_runtime::spawn_blocking(move || auto::near(&app.state::<Keep>(), &ids)).await.map_err(text)?
 }
 
 /// Stops reading
@@ -446,7 +511,7 @@ async fn read(app: AppHandle, source: i64, quiet: bool, tell: Channel<(u8, usize
         let r = store::read(&app.state::<Keep>(), source, quiet, &|step, n, all, done| {
             let _ = tell.send((step, n, all, done));
         })?;
-        Ok(json!({ "fresh": r.fresh, "gone": r.gone }))
+        Ok(json!({ "fresh": r.fresh, "gone": r.gone, "albums": r.albums }))
     }).await.map_err(text)?
 }
 
@@ -454,6 +519,7 @@ async fn read(app: AppHandle, source: i64, quiet: bool, tell: Channel<(u8, usize
 async fn delete(app: AppHandle, ids: Vec<i64>, hard: bool, tell: Channel<usize>) -> Res<Vec<files::Done>> {
     tauri::async_runtime::spawn_blocking(move || {
         let keep = app.state::<Keep>();
+        keep.halt.store(false, Ordering::Relaxed);
         let _one = keep.turn();
         files::delete(&keep, &ids, hard, &|n| {
             let _ = tell.send(n);
@@ -461,27 +527,49 @@ async fn delete(app: AppHandle, ids: Vec<i64>, hard: bool, tell: Channel<usize>)
     }).await.map_err(text)?
 }
 
+/// Stops deleting. Files that are already gone stay in the Recycle Bin or Trash.
 #[tauri::command]
-async fn relocate(app: AppHandle, list: Vec<files::Move>, tell: Channel<usize>) -> Res<files::Moved> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let keep = app.state::<Keep>();
-        let _one = keep.turn();
-        let root = root(&app, &keep.db.lock().unwrap());
-        files::relocate(&keep, &root, &list, &|n| {
-            let _ = tell.send(n);
-        })
-    }).await.map_err(text)?
+fn halt(keep: State<Keep>) {
+    keep.halt.store(true, Ordering::Relaxed);
 }
 
+/// Moves files into the folders they were sorted into, or back to where they were
 #[tauri::command]
-async fn unmove(app: AppHandle, batch: i64, tell: Channel<usize>) -> Res<Vec<files::Done>> {
+async fn settle(app: AppHandle, list: Vec<(i64, Option<i64>)>, clear: Vec<PathBuf>, tell: Channel<usize>) -> Res<Vec<files::Put>> {
     tauri::async_runtime::spawn_blocking(move || {
         let keep = app.state::<Keep>();
         let _one = keep.turn();
-        files::undo(&keep, batch, &|n| {
+        files::settle(&keep, &list, &clear, &|n| {
             let _ = tell.send(n);
         }).map_err(text)
     }).await.map_err(text)?
+}
+
+/// Makes a folder called `name` inside `dir`, or takes `dir` itself if there's no name
+#[tauri::command(async)]
+fn found(keep: State<Keep>, id: i64, dir: PathBuf, name: Option<String>) -> Res<files::Found> {
+    files::found(&keep, id, &dir, name.as_deref()).map_err(text)
+}
+
+#[tauri::command(async)]
+fn rename(keep: State<Keep>, id: i64, name: String) -> Res<store::Folder> {
+    let _one = keep.turn();
+    files::rename(&keep, id, &name).map_err(text)
+}
+
+#[tauri::command(async)]
+fn folders(keep: State<Keep>) -> Res<Vec<store::Folder>> {
+    store::folders(&keep.db.lock().unwrap()).map_err(text)
+}
+
+/// Opens one of the user's folders in File Explorer or Finder. Under test it only returns the path.
+#[tauri::command(async)]
+fn show(keep: State<Keep>, id: i64) -> Res<String> {
+    let path = store::folders(&keep.db.lock().unwrap()).map_err(text)?.into_iter().find(|f| f.id == id).and_then(|f| Some((PathBuf::from(f.path?), f.made))).filter(|(p, made)| p.is_dir() || *made && std::fs::create_dir_all(p).is_ok()).ok_or("gone")?.0;
+    if own().is_some() {
+        return Ok(path.to_string_lossy().into_owned());
+    }
+    if os::open(&path) { Ok(String::new()) } else { Err("busy".into()) }
 }
 
 /// Notes from a notes app are removed from Keepskip only; the original stays
@@ -495,9 +583,11 @@ fn hide(keep: State<Keep>, ids: Vec<i64>) -> Res<()> {
     tx.commit().map_err(text)
 }
 
+#[cfg(desktop)]
 const FELT: &[u8] = include_bytes!("../icons/felt.png");
 
 /// Uses the chosen logo for the window, the taskbar and the app's shortcuts, or the Dock on a Mac
+#[cfg(desktop)]
 #[tauri::command]
 fn icon(app: AppHandle, name: String) {
     let felt = name == "felt";
@@ -574,9 +664,16 @@ fn serve(keep: &Keep, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
         "c" => pics::saved(&keep.cache, num(1).unwrap(), spot.mtime).map_or_else(none, |b| reply(StatusCode::OK, "image/jpeg", b)),
         "v" => jpg(pics::view(&spot.path, size(2), spot.cloud).and_then(|i| pics::jpeg(&i, 88).ok_or(Miss::Never))),
         "p" if !spot.cloud => jpg(os::page(&spot.path, num(2).unwrap_or(0) as u32, size(3)).and_then(|i| pics::jpeg(&i, 88)).ok_or(Miss::Never)),
+        // Photos in a phone's library have no file to send as it is
+        "o" if pics::asset(&spot.path).is_some() => jpg(pics::view(&spot.path, 4096, false).and_then(|i| pics::jpeg(&i, 92).ok_or(Miss::Never))),
         "o" if !spot.cloud => raw(&spot.path).unwrap_or_else(none),
         // Cloud-only files are read only after the user presses download and play
-        "f" if !spot.cloud || req.uri().query() == Some("get") => stream(&spot.path, req).unwrap_or_else(none),
+        "f" if !spot.cloud || req.uri().query() == Some("get") => match pics::asset(&spot.path) {
+            Some(id) => library::movie(&id),
+            None => Some(spot.path),
+        }
+        .and_then(|p| stream(&p, req))
+        .unwrap_or_else(none),
         _ => none(),
     }
 }
@@ -635,6 +732,9 @@ fn stream(path: &Path, req: &Request<Vec<u8>>) -> Option<Response<Vec<u8>>> {
 
 /* ---------- Window ---------- */
 
+/// How the page knows where it's running
+const OS: &str = if cfg!(windows) { "win" } else if cfg!(target_os = "ios") { "ios" } else { "mac" };
+
 /// In tests, the index lives in the KEEPSKIP_DATA folder and the app opens alongside the real one
 fn own() -> Option<PathBuf> {
     std::env::var_os("KEEPSKIP_DATA").map(PathBuf::from)
@@ -673,9 +773,23 @@ fn chosen(name: &str) -> Option<Theme> {
 fn first_look(set: &Settings) -> String {
     let first = ["mode", "lang", "hours", "motion", "clear", "zoom", "form"];
     let set: Settings = set.iter().filter(|(k, _)| first.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
-    format!("((s, l) => {{ window.KEEP_SET = s; window.KEEP_LANGS = l; const e = document.documentElement; if (e) e.dataset.theme = s.mode === 'dark' || s.mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; }})({}, {})", json!(set), json!(os::languages()))
+    format!("((s, l) => {{ window.KEEP_SET = s; window.KEEP_LANGS = l; window.KEEP_OS = {OS:?}; const e = document.documentElement; if (e) e.dataset.theme = s.mode === 'dark' || s.mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; }})({}, {})", json!(set), json!(os::languages()))
 }
 
+#[cfg(mobile)]
+fn window(app: &tauri::App) -> tauri::Result<()> {
+    let set = store::settings(&app.state::<Keep>().db.lock().unwrap()).unwrap_or_default();
+    let theme = chosen(set.get("mode").map_or("", |m| m));
+    let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::default()).background_color(ground(theme == Some(Theme::Dark))).initialization_script(first_look(&set)).build()?;
+    #[cfg(target_os = "ios")]
+    win.with_webview(move |w| {
+        os::settle(w.inner());
+        os::shade(w.view_controller(), theme.map(|t| t == Theme::Dark));
+    })?;
+    Ok(())
+}
+
+#[cfg(desktop)]
 fn window(app: &tauri::App) -> tauri::Result<()> {
     let keep = app.state::<Keep>();
     let last: Option<(f64, f64, bool)> = store::get(&keep.db.lock().unwrap(), "window").and_then(|s| serde_json::from_str(&s).ok());
@@ -776,12 +890,17 @@ fn appear(win: &tauri::WebviewWindow) {
     }
 }
 
-/// Keeps the window in step with the theme chosen in Settings. On a Mac this also colors the title bar.
+/// Keeps the window in step with the theme chosen in Settings. On a Mac this also colors the title bar, and on an iPhone the clock.
 #[tauri::command]
 fn mode(win: tauri::WebviewWindow, name: &str, dark: bool) -> Res<()> {
     #[cfg(target_os = "macos")]
     win.set_theme(chosen(name)).map_err(text)?;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "ios")]
+    {
+        let theme = chosen(name).map(|t| t == Theme::Dark);
+        win.with_webview(move |w| os::shade(w.view_controller(), theme)).map_err(text)?;
+    }
+    #[cfg(not(target_vendor = "apple"))]
     let _ = name;
     win.set_background_color(Some(ground(dark))).map_err(text)
 }
@@ -868,12 +987,15 @@ fn words(app: AppHandle, lang: String) {
     }
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg_attr(mobile, allow(unused_mut))]
     let mut app = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     {
         app = app.menu(|app| menu(app, "en"));
     }
+    #[cfg(desktop)]
     if own().is_none() {
         app = app.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") {
@@ -893,12 +1015,23 @@ pub fn run() {
             let cache = match &own { Some(d) => d.join("thumbs"), None => app.path().app_cache_dir()?.join("thumbs") };
             fs::create_dir_all(&data)?;
             let db = store::open(&data.join("keepskip.db"))?;
+            #[cfg(target_os = "ios")]
+            let db = {
+                let mut db = db;
+                reopen(&mut db)?;
+                db
+            };
             files::recover(&db, &cache)?;
-            app.manage(Keep { db: Mutex::new(db), cache, pool: Pool::new(6), reading: Mutex::new(()), wait: Default::default(), stop: AtomicBool::new(false), look: Default::default(), nobin: Default::default(), glance: Default::default() });
+            app.manage(Keep { db: Mutex::new(db), cache, pool: Pool::fit(), reading: Mutex::new(()), wait: Default::default(), stop: AtomicBool::new(false), halt: AtomicBool::new(false), look: Default::default(), nobin: Default::default(), glance: Default::default() });
             window(app)?;
+            let app = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(30)); // Not while the app is starting
+                pics::trim(&app.state::<Keep>().cache, if cfg!(mobile) { 128 << 20 } else { 512 << 20 });
+            });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![boot, items, save, pick, connect, disconnect, sources, aside, read, stop, delete, relocate, unmove, hide, pages, shape, icon, look, unlook, glance, body, grep, open, reveal, unfold, visit, alike, mode, zoom, usage, sweep, backup, restore, #[cfg(windows)] chrome, #[cfg(windows)] cover, #[cfg(windows)] spot, #[cfg(target_os = "macos")] words])
+        .invoke_handler(tauri::generate_handler![boot, items, folders, save, album, permit, pick, connect, disconnect, sources, aside, read, stop, delete, hide, pages, shape, #[cfg(desktop)] icon, look, unlook, glance, body, grep, open, reveal, visit, alike, mode, #[cfg(desktop)] zoom, usage, sweep, backup, restore, #[cfg(windows)] chrome, #[cfg(windows)] cover, #[cfg(windows)] spot, #[cfg(target_os = "macos")] words, halt, settle, found, rename, show, tiles, near])
         .run(tauri::generate_context!())
         .expect("could not start the app");
 }
@@ -923,12 +1056,7 @@ mod tests {
     use std::os::windows::fs::OpenOptionsExt;
 
     #[test]
-    fn opens_only_folders_inside() {
-        let dir = std::env::temp_dir();
-        assert_eq!(below(&dir, ""), Some(dir.clone()));
-        assert_eq!(below(&dir, ".."), None);
-        assert_eq!(below(&dir, "C:\\Windows"), None);
-        assert_eq!(below(&dir, "no such folder"), None);
+    fn opens_only_release_pages() {
         assert!(visit("https://example.com/".into()).is_err());
     }
 

@@ -1,7 +1,7 @@
 //! Walks a chosen folder and reads each file's kind, date, size and location. Cloud-only files are never opened.
 
 use crate::notes::{self, Note};
-use crate::{guard, os};
+use crate::{guard, library, os, pics};
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime};
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -266,6 +266,9 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
 }
 
 pub fn meta(f: &Found) -> Meta {
+    if let Some(id) = pics::asset(Path::new(&f.path)) {
+        return library::facts(&id);
+    }
     let mut m = Meta::default();
     let mut note = f.note.clone();
     let mut page = notes::Page::default();
@@ -342,7 +345,7 @@ fn picture(path: &str, m: &mut Meta) {
             break;
         }
         turn = num(Tag::Orientation).unwrap_or(1);
-        if let (Some(w), Some(h)) = (num(Tag::PixelXDimension), num(Tag::PixelYDimension)) {
+        if let (Some(w), Some(h)) = (num(Tag::PixelXDimension).or_else(|| num(Tag::ImageWidth)), num(Tag::PixelYDimension).or_else(|| num(Tag::ImageLength))) {
             (m.w, m.h) = (w as i64, h as i64);
         }
         let deg = |t: Tag, r: Tag, neg: u8| match e.get_field(t, In::PRIMARY).map(|f| &f.value) {

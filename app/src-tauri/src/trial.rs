@@ -26,7 +26,7 @@ fn bench(name: &str) -> Bench {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("Photos/Trip")).unwrap();
     let db = store::open(&dir.join("test.db")).unwrap();
-    let keep = Keep { db: db.into(), cache: dir.join("cache"), pool: pics::Pool::new(1), reading: Default::default(), wait: Default::default(), stop: Default::default(), look: Default::default(), nobin: Default::default(), glance: Default::default() };
+    let keep = Keep { db: db.into(), cache: dir.join("cache"), pool: pics::Pool::new(1), reading: Default::default(), wait: Default::default(), stop: Default::default(), halt: Default::default(), look: Default::default(), nobin: Default::default(), glance: Default::default() };
     Bench { dir, keep }
 }
 
@@ -42,6 +42,20 @@ impl Bench {
     }
     fn items(&self) -> Vec<serde_json::Value> {
         serde_json::from_str(&store::items(&self.keep.db.lock().unwrap()).unwrap()).unwrap()
+    }
+    /// Makes a real folder and returns where it is
+    fn folder(&self, id: i64, dir: &Path, name: &str) -> PathBuf {
+        PathBuf::from(files::found(&self.keep, id, dir, Some(name)).unwrap().folder.path.unwrap())
+    }
+    /// Sorts files into a folder, or out of any if there's none, and moves them there. Returns why each one failed.
+    fn put(&self, ids: &[i64], folder: Option<i64>) -> Vec<Option<&'static str>> {
+        let items: Vec<_> = ids.iter().map(|id| serde_json::json!({ "id": id, "bin": 0, "later": 0, "lead": null, "fo": folder.map(|f| vec![(f, 1)]).unwrap_or_default() })).collect();
+        store::save(&mut self.keep.db.lock().unwrap(), serde_json::from_value(serde_json::json!({ "items": items })).unwrap()).unwrap();
+        files::settle(&self.keep, &ids.iter().map(|id| (*id, folder)).collect::<Vec<_>>(), &[], &|_| {}).unwrap().into_iter().map(|d| d.why).collect()
+    }
+    /// The folder a file is in, as the page sees it
+    fn sorted(&self, name: &str) -> Option<i64> {
+        self.items().iter().find(|i| i["sp"][0]["n"] == name).unwrap_or_else(|| panic!("{name} missing"))["fo"][0][0].as_i64()
     }
     fn id(&self, name: &str) -> i64 {
         self.items().iter().find(|i| i["sp"][0]["n"] == name).unwrap_or_else(|| panic!("{name} missing"))["id"].as_i64().unwrap()
@@ -79,23 +93,280 @@ fn read_move_undo() {
     assert_eq!(shot["t"], 1_752_937_965_000_i64); // 2025-07-19 15:12:45
 
     let before = tree(&from);
-    let root = b.dir.join("Keepskip");
+    let (trip, screens) = (b.folder(1, &from, "Road trip"), b.folder(2, &b.dir, "Screens: all"));
+    assert_eq!((trip.clone(), screens.clone()), (from.join("Road trip"), b.dir.join("Screens all")));
     let both: Vec<i64> = all.iter().filter(|i| i["sp"][0]["n"] == "IMG_1.jpg").map(|i| i["id"].as_i64().unwrap()).collect();
-    let list = serde_json::json!([{ "id": both[0], "folder": "Road trip" }, { "id": both[1], "folder": "Road trip" }, { "id": shot["id"], "folder": "Screens: all" }]);
-    let moved = files::relocate(&b.keep, &root, &serde_json::from_value::<Vec<files::Move>>(list).unwrap(), &|_| {}).unwrap();
-    assert!(moved.list.iter().all(|d| d.ok), "{:?}", moved.list.iter().map(|d| d.why).collect::<Vec<_>>());
-    for p in ["Road trip/IMG_1.jpg", "Road trip/IMG_1.mov", "Road trip/IMG_1 (2).jpg"] {
-        assert!(root.join(p).is_file(), "{p}");
+    assert_eq!(b.put(&both, Some(1)), [None, None]);
+    assert_eq!(b.put(&[shot["id"].as_i64().unwrap()], Some(2)), [None]);
+    for p in ["IMG_1.jpg", "IMG_1.mov", "IMG_1 (2).jpg"] {
+        assert!(trip.join(p).is_file(), "{p}");
     }
-    assert!(root.join("Screens all").join(&apart).is_file());
-    assert_eq!(tree(&from).len(), 1);
+    assert!(screens.join(&apart).is_file());
     let kept = |t: Vec<(PathBuf, Vec<u8>, std::time::SystemTime)>| { let mut l: Vec<_> = t.into_iter().map(|f| (f.1, f.2)).collect(); l.sort(); l };
-    assert_eq!(kept(tree(&root).into_iter().chain(tree(&from)).collect()), kept(before.clone()));
+    assert_eq!(kept(tree(&screens).into_iter().chain(tree(&from)).collect()), kept(before.clone()));
     assert_eq!(b.read(s), 0); // Reading again after a move doesn't turn up new files
+    assert!(b.items().iter().filter(|i| i["sp"][0]["g"] == 1).all(|i| i["sp"][0]["h"].is_string() && i["fo"][0][0] == 1));
 
-    assert!(files::undo(&b.keep, moved.batch, &|_| {}).unwrap().iter().all(|d| d.ok));
+    // Taking them out again puts every file back where it was, and the folders we made go once they're empty
+    assert_eq!(b.put(&[both[0], both[1], shot["id"].as_i64().unwrap()], None), [None; 3]);
+    store::save(&mut b.keep.db.lock().unwrap(), serde_json::from_value(serde_json::json!({ "drop": [1] })).unwrap()).unwrap();
+    files::settle(&b.keep, &[], &[trip.clone(), screens.clone(), from.join("Trip")], &|_| {}).unwrap();
     assert_eq!(tree(&from), before);
-    assert!(!root.join("Road trip").exists());
+    assert!(!trip.exists() && screens.exists() && from.join("Trip").exists()); // The second is still in use, and the third isn't empty
+    assert!(b.items().iter().all(|i| i["sp"][0].get("h").is_none()));
+}
+
+/// Folders the user already had, and changes made to folders outside Keepskip
+#[test]
+fn real_folders() {
+    let b = bench("folders");
+    let from = b.dir.join("Photos");
+    for (n, p) in ["a.jpg", "b.jpg", "c.jpg", "Trip/d.jpg", "Trip/e.jpg"].iter().enumerate() {
+        picture(&from.join(p), 10 + n as u8 * 40);
+    }
+    let s = b.connect(&from);
+    assert_eq!(b.read(s), 5);
+    // Taking a folder that's already there. Its files are listed but not sorted until the user says so, and one that's in it already isn't moved.
+    let r = files::found(&b.keep, 1, &from.join("Trip"), None).unwrap();
+    assert_eq!((r.inside.len(), r.folder.made, r.folder.own, &r.folder.name[..]), (2, false, false, "Trip"));
+    assert_eq!(files::found(&b.keep, 9, &from, Some("Trip")).unwrap().folder.id, 1); // The same folder isn't added twice
+    assert_eq!(b.put(&[b.id("a.jpg")], Some(1)), [None]);
+    assert!(from.join("Trip/a.jpg").is_file());
+
+    // New files in a folder Keepskip made count as sorted. In one the user had, they don't.
+    let sea = b.folder(2, &from, "Sea");
+    assert_eq!(b.put(&[b.id("b.jpg")], Some(2)), [None]);
+    picture(&sea.join("new.jpg"), 222);
+    picture(&from.join("Trip/new 2.jpg"), 233);
+    assert_eq!(b.read(s), 2);
+    assert_eq!((b.sorted("new.jpg"), b.sorted("new 2.jpg")), (Some(2), None));
+
+    // Moved in File Explorer: the file belongs to the folder it's in now, or to none
+    fs::rename(from.join("Trip/a.jpg"), sea.join("a.jpg")).unwrap();
+    fs::rename(sea.join("b.jpg"), from.join("b.jpg")).unwrap();
+    b.read(s);
+    assert_eq!((b.sorted("a.jpg"), b.sorted("b.jpg")), (Some(2), None));
+
+    // Renamed in Keepskip, then in File Explorer
+    let ocean = PathBuf::from(files::rename(&b.keep, 2, "Ocean").unwrap().path.unwrap());
+    assert!(!sea.exists() && ocean.join("a.jpg").is_file());
+    assert_eq!((b.read(s), b.sorted("a.jpg")), (0, Some(2)));
+    fs::rename(&ocean, from.join("Beach")).unwrap();
+    b.read(s);
+    let f = store::folders(&b.keep.db.lock().unwrap()).unwrap().into_iter().find(|f| f.id == 2).unwrap();
+    assert_eq!((&f.name[..], f.path.unwrap()), ("Beach", from.join("Beach").to_string_lossy().into_owned()));
+    assert_eq!(b.sorted("a.jpg"), Some(2));
+    assert_eq!(files::rename(&b.keep, 2, "Trip").unwrap_err(), "taken");
+
+    // A folder outside every source works too. A missing file is reported and nothing else is held up.
+    let far = b.dir.join("Elsewhere");
+    fs::create_dir_all(&far).unwrap();
+    let kept = b.folder(3, &far, "Keep");
+    fs::remove_file(from.join("b.jpg")).unwrap();
+    assert_eq!(b.put(&[b.id("b.jpg"), b.id("c.jpg")], Some(3)), [Some("gone"), None]);
+    assert!(kept.join("c.jpg").is_file());
+    assert_eq!(b.put(&[b.id("c.jpg")], None), [None]);
+    assert!(from.join("c.jpg").is_file());
+}
+
+/// Folders from before version 5 were only names
+#[test]
+fn folders_become_real() {
+    let b = bench("adopt");
+    let from = b.dir.join("Photos");
+    for (n, p) in ["Trip/a.jpg", "Trip/2/b.jpg", "c.jpg"].iter().enumerate() {
+        fs::create_dir_all(from.join(p).parent().unwrap()).unwrap();
+        picture(&from.join(p), 10 + n as u8 * 40);
+    }
+    let s = b.connect(&from);
+    b.read(s);
+    let (x, y, z) = (b.id("a.jpg"), b.id("b.jpg"), b.id("c.jpg"));
+    let at = b.dir.join("test.db");
+    b.keep.db.lock().unwrap().execute_batch(&format!("insert into folder (id, name) values (1, 'Trip'), (2, 'Mixed'); insert into member values ({x}, 1, 1), ({y}, 1, 2), ({x}, 2, 3), ({z}, 2, 4);
+        alter table folder drop column path; alter table folder drop column made; alter table folder drop column own; alter table file drop column home; pragma user_version = 4;")).unwrap();
+    let l = store::folders(&store::open(&at).unwrap()).unwrap();
+    assert_eq!((l[0].path.clone(), l[0].made, l[1].path.clone()), (Some(from.join("Trip").to_string_lossy().into_owned()), false, None));
+}
+
+/// A phone's photo library: photos have no path, and the phone asks before it deletes any. Uses the pretend library in nolibrary.rs.
+#[test]
+fn photo_library() {
+    use crate::library::pretend::{ANSWER, ASKED, PHOTOS, SOME, TURN};
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let b = bench("library");
+    let photo = |n: u32, kind| (format!("{n:04}A-77/L0/001"), kind, 1_750_000_000_000 + n as i64 * 100); // Taken a moment apart, all of the same size
+    *PHOTOS.lock().unwrap() = vec![photo(1, "photo"), photo(2, "photo"), photo(3, "photo"), photo(4, "photo"), photo(5, "shot"), photo(6, "video")];
+    let s = b.connect(Path::new(pics::LIBRARY));
+    assert_eq!(b.read(s), 5); // Videos weren't chosen
+    let set = |picks: &str| store::set(&b.keep.db.lock().unwrap(), "picks", picks).unwrap();
+    set("photo shot video");
+    assert_eq!(b.read(s), 1);
+    let all = b.items();
+    assert_eq!(all.len(), 6); // Not taken for copies or a burst
+    let first = &all[0];
+    assert_eq!((&first["sp"][0]["n"], &first["sp"][0]["d"], &first["w"]), (&"IMG_0001.HEIC".into(), &"".into(), &3024.into()));
+    let src = &serde_json::to_value(store::sources(&b.keep.db.lock().unwrap()).unwrap()).unwrap()[0];
+    assert_eq!((&src["online"], &src["bin"]), (&true.into(), &true.into()));
+    assert_eq!(b.read(s), 0);
+    set("photo");
+    b.read(s);
+    assert_eq!(b.items().len(), 6); // Choosing fewer kinds later doesn't lose the others
+    set("photo shot video");
+
+    let ids: Vec<i64> = all.iter().map(|i| i["id"].as_i64().unwrap()).collect();
+    let change = serde_json::json!({ "add": [[1, "Lisbon"]], "items": [{ "id": ids[0], "bin": 0, "later": 0, "lead": null, "fo": [[1, 1]] }, { "id": ids[1], "bin": 2, "later": 0, "lead": null, "fo": [] }, { "id": ids[2], "bin": 3, "later": 0, "lead": null, "fo": [] }] });
+    store::save(&mut b.keep.db.lock().unwrap(), serde_json::from_value(change).unwrap()).unwrap();
+
+    // Saying no leaves everything as it was
+    *ANSWER.lock().unwrap() = Err("cancel");
+    let r = files::delete(&b.keep, &ids[1..3], false, &|_| {}).unwrap();
+    assert!(r.len() == 2 && r.iter().all(|d| !d.ok && d.why == Some("cancel")));
+    assert_eq!((b.items().len(), PHOTOS.lock().unwrap().len()), (6, 6));
+    assert_eq!(b.items()[1]["bin"], 2);
+
+    // Asked once however many there are. One that was already deleted in another app just drops out.
+    *ANSWER.lock().unwrap() = Ok(());
+    *ASKED.lock().unwrap() = 0;
+    PHOTOS.lock().unwrap().retain(|p| !p.0.starts_with("0003"));
+    let many = [ids[1], ids[2], ids[3], ids[4]];
+    let r = files::delete(&b.keep, &many, false, &|_| {}).unwrap();
+    assert!(r.len() == 4 && r.iter().all(|d| d.ok));
+    assert_eq!((*ASKED.lock().unwrap(), PHOTOS.lock().unwrap().len(), b.items().len()), (1, 2, 2));
+
+    // No longer allowed: dropped, unless it's in a folder, where it waits to be allowed again
+    let gone = || store::read(&b.keep, s, false, &|_, _, _, _| {}).unwrap().gone;
+    *SOME.lock().unwrap() = true;
+    let last = std::mem::take(&mut *PHOTOS.lock().unwrap());
+    assert_eq!(gone(), 2);
+    let left = b.items();
+    assert_eq!((left.len(), &left[0]["lost"], &left[0]["fo"]), (1, &true.into(), &serde_json::json!([[1, 1]])));
+    // Deleted in another app: dropped
+    *PHOTOS.lock().unwrap() = last;
+    *SOME.lock().unwrap() = false;
+    b.read(s);
+    assert_eq!((b.items().len(), &b.items()[0]["fo"]), (2, &serde_json::json!([[1, 1]])));
+    PHOTOS.lock().unwrap().clear();
+    assert_eq!((gone(), b.items().len()), (2, 0));
+}
+
+/// Folders and the albums in the Photos app follow each other. A change on one side never undoes one on the other.
+#[test]
+fn folders_are_albums() {
+    use crate::albums::{pull, push};
+    use crate::library::pretend::{ALBUMS, ANSWER, ASKED, PHOTOS, SOME, TURN};
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let b = bench("albums");
+    let id = |n: u32| format!("{n:04}A-77/L0/001");
+    *PHOTOS.lock().unwrap() = (1..=9).map(|n| (id(n), "photo", 1_750_000_000_000 + n as i64 * 1_000_000)).collect();
+    *ANSWER.lock().unwrap() = Ok(());
+    let album = |lib: &str, name: &str, files: &[u32]| (lib.to_string(), name.to_string(), files.iter().map(|n| id(*n)).collect::<Vec<_>>());
+    *ALBUMS.lock().unwrap() = vec![album("a", "Lisbon", &[1, 2]), album("k", "KakaoTalk", &[3])];
+    let albums = || { let mut l: Vec<_> = ALBUMS.lock().unwrap().iter().map(|a| { let mut f: Vec<u32> = a.2.iter().map(|f| f[..4].parse().unwrap()).collect(); f.sort(); (a.1.clone(), f) }).collect(); l.sort(); l };
+    let s = b.connect(Path::new(pics::LIBRARY));
+    assert!(store::read(&b.keep, s, false, &|_, _, _, _| {}).unwrap().albums);
+    let folders = || store::folders(&b.keep.db.lock().unwrap()).unwrap();
+    let file = |n: u32| b.id(&format!("IMG_{n:04}.HEIC"));
+    // The names of the folders a photo is in. "-" for one the user chose to leave as it is.
+    let of = |n: u32| -> Vec<String> {
+        let at = file(n);
+        let f = folders();
+        let mut l: Vec<String> = b.items().iter().find(|i| i["id"] == at).unwrap()["fo"].as_array().map_or(vec![], |l| l.iter().map(|x| x[0].as_i64().unwrap()).map(|x| f.iter().find(|f| f.id == x).map_or("-".into(), |f| f.name.clone())).collect());
+        l.sort();
+        l
+    };
+    let save = |c: serde_json::Value| store::save(&mut b.keep.db.lock().unwrap(), serde_json::from_value(c).unwrap()).unwrap();
+    let to = |n: u32, l: &[i64]| save(serde_json::json!({ "items": [{ "id": file(n), "bin": 0, "later": 0, "lead": null, "fo": l.iter().map(|f| (*f, 50)).collect::<Vec<_>>() }] }));
+
+    // The user's album is a folder and its photos are sorted. The one an app made isn't.
+    assert_eq!(folders().len(), 1);
+    assert_eq!((of(1), of(2), of(3)), (vec!["Lisbon".to_string()], vec!["Lisbon".into()], vec![]));
+    let lisbon = folders()[0].id;
+    assert!(!pull(&b.keep).unwrap() && !push(&b.keep).unwrap());
+
+    // A new folder becomes an album once a photo goes in, and one that's empty doesn't
+    save(serde_json::json!({ "add": [{ "id": 5, "name": "Food" }, { "id": 6, "name": "Empty" }] }));
+    to(4, &[5]);
+    to(5, &[5, lisbon]);
+    push(&b.keep).unwrap();
+    assert_eq!(albums(), [("Food".into(), vec![4, 5]), ("KakaoTalk".into(), vec![3]), ("Lisbon".into(), vec![1, 2, 5])]);
+    assert!(!pull(&b.keep).unwrap());
+
+    // Both sides change before they meet. All of it counts, and photos Keepskip never put there stay.
+    to(1, &[]);
+    save(serde_json::json!({ "add": [{ "id": 5, "name": "Meals" }] }));
+    { let mut l = ALBUMS.lock().unwrap(); l[0].2.push(id(6)); l[0].2.retain(|f| *f != id(2)); l[0].2.push("elsewhere".into()); l[0].1 = "Lisboa".into(); }
+    assert!(pull(&b.keep).unwrap());
+    assert_eq!((of(1), of(2), of(6)), (vec![], vec!["-".to_string()], vec!["Lisboa".into()]));
+    push(&b.keep).unwrap();
+    assert!(ALBUMS.lock().unwrap()[0].2.contains(&"elsewhere".to_string()));
+    ALBUMS.lock().unwrap()[0].2.retain(|f| f != "elsewhere");
+    assert_eq!(albums(), [("KakaoTalk".into(), vec![3]), ("Lisboa".into(), vec![5, 6]), ("Meals".into(), vec![4, 5])]);
+
+    // With only some photos allowed, nothing is taken for deleted and nothing is written
+    *SOME.lock().unwrap() = true;
+    let shown = std::mem::take(&mut *ALBUMS.lock().unwrap());
+    assert!(!pull(&b.keep).unwrap());
+    to(7, &[5]);
+    assert_eq!((push(&b.keep), folders().len()), (Err("some"), 3));
+    *ALBUMS.lock().unwrap() = shown;
+    *SOME.lock().unwrap() = false;
+    pull(&b.keep).unwrap();
+    push(&b.keep).unwrap();
+    assert!(albums().contains(&("Meals".into(), vec![4, 5, 7])));
+
+    // Deleting a folder asks about its album. No brings the folder back, yes deletes the album but not the photos.
+    *ASKED.lock().unwrap() = 0;
+    let drop = || { for n in [4, 5, 7] { to(n, &[]); } save(serde_json::json!({ "drop": [5] })); };
+    drop();
+    *ANSWER.lock().unwrap() = Err("cancel");
+    assert!(push(&b.keep).unwrap());
+    assert_eq!((of(4), albums().len()), (vec!["Meals".to_string()], 3));
+    assert!(!push(&b.keep).unwrap());
+    drop();
+    assert!(!pull(&b.keep).unwrap()); // Doesn't come back from an album that's about to be deleted
+    *ANSWER.lock().unwrap() = Ok(());
+    assert!(!push(&b.keep).unwrap());
+    assert_eq!((*ASKED.lock().unwrap(), albums().len(), PHOTOS.lock().unwrap().len(), folders().len()), (2, 2, 9, 2));
+
+    // An album deleted in the Photos app takes its folder along
+    ALBUMS.lock().unwrap().retain(|a| a.1 != "Lisboa");
+    assert!(pull(&b.keep).unwrap());
+    assert_eq!((of(5), of(6), folders().into_iter().map(|f| (f.id, f.name)).collect::<Vec<_>>()), (vec![], vec!["-".to_string()], vec![(6, "Empty".into())]));
+    // Gone between two looks: made again instead of losing the photos
+    to(8, &[6]);
+    push(&b.keep).unwrap();
+    ALBUMS.lock().unwrap().retain(|a| a.1 != "Empty");
+    to(9, &[6]);
+    push(&b.keep).unwrap();
+    assert!(albums().contains(&("Empty".into(), vec![8, 9])));
+
+    // A folder named like an app's album uses that album. What the app adds later is still to be sorted.
+    let via = |n: u32| b.items().iter().find(|i| i["id"] == file(n)).unwrap()["sp"][0]["d"].as_str().unwrap().to_string();
+    assert_eq!((via(3), via(7)), ("KakaoTalk".into(), "".into()));
+    let kakao = || albums().into_iter().filter(|a| a.0 == "KakaoTalk").collect::<Vec<_>>();
+    save(serde_json::json!({ "add": [{ "id": 7, "name": "KakaoTalk" }] }));
+    to(3, &[7]);
+    to(7, &[7]);
+    push(&b.keep).unwrap();
+    assert_eq!(kakao(), [("KakaoTalk".into(), vec![3, 7])]);
+    ALBUMS.lock().unwrap().iter_mut().find(|a| a.0 == "k").unwrap().2.push(id(2));
+    pull(&b.keep).unwrap();
+    assert_eq!((of(2), of(3), via(2)), (vec!["-".to_string()], vec!["KakaoTalk".into()], "KakaoTalk".into()));
+    // Taking photos out, renaming the folder or deleting it leaves the app's album as it is
+    to(3, &[]);
+    push(&b.keep).unwrap();
+    assert!(!pull(&b.keep).unwrap());
+    save(serde_json::json!({ "add": [{ "id": 7, "name": "Chats" }] }));
+    push(&b.keep).unwrap();
+    assert_eq!((kakao(), albums().iter().any(|a| *a == ("Chats".into(), vec![7]))), (vec![("KakaoTalk".into(), vec![2, 3, 7])], true));
+    save(serde_json::json!({ "add": [{ "id": 8, "name": "KakaoTalk" }] }));
+    to(3, &[8]);
+    push(&b.keep).unwrap();
+    let asked = *ASKED.lock().unwrap();
+    to(3, &[]);
+    save(serde_json::json!({ "drop": [8] }));
+    push(&b.keep).unwrap();
+    assert_eq!((kakao().len(), *ASKED.lock().unwrap(), folders().iter().any(|f| f.id == 8)), (1, asked, false));
 }
 
 #[test]
@@ -160,11 +431,11 @@ fn memos() {
 
     assert_eq!(b.read(s), 0); // Nothing changed, so nothing is read again
     let first = of("First note")["id"].as_i64().unwrap();
-    store::save(&mut db(), serde_json::from_value(serde_json::json!({ "add": [[7, "Trip"]], "items": [{ "id": first, "bin": 0, "later": 0, "lead": null, "fo": [[7, 1]] }] })).unwrap()).unwrap();
+    store::save(&mut db(), serde_json::from_value(serde_json::json!({ "add": [{ "id": 7, "name": "Trip" }], "items": [{ "id": first, "bin": 0, "later": 0, "lead": null, "fo": [[7, 1]] }] })).unwrap()).unwrap();
     // Notes inside an export file are never deleted or moved as files
     assert_eq!(files::delete(&b.keep, &[first], false, &|_| {}).unwrap()[0].why, Some("gone"));
-    let list = serde_json::from_value::<Vec<files::Move>>(serde_json::json!([{ "id": first, "folder": "Trip" }])).unwrap();
-    assert_eq!(files::relocate(&b.keep, &b.dir.join("Keepskip"), &list, &|_| {}).unwrap().list[0].why, Some("gone"));
+    b.folder(8, &b.dir, "Away");
+    assert_eq!(files::settle(&b.keep, &[(first, Some(8))], &[], &|_| {}).unwrap()[0].why, Some("gone"));
     // A note removed from Keepskip stays gone after a new export, and one in a folder stays put
     store::hide(&db(), of("Second note")["id"].as_i64().unwrap()).unwrap();
     enex(&format!("{two}<note><title>Third note</title><created>20240303T010203Z</created></note>"));
@@ -177,6 +448,23 @@ fn memos() {
     let again = b.items();
     let kept = again.iter().find(|i| i["sp"][0]["n"] == "First note").unwrap();
     assert_eq!((kept["id"].as_i64(), kept["fo"][0][0].as_i64(), kept["sp"][0]["d"].as_str().map(|d| d.replace('\\', "/"))), (Some(first), Some(7), Some("Keep/Moved notes.enex".into())));
+}
+
+/// On an iPhone, a folder can be somewhere else the next time the app starts
+#[test]
+fn moved_source() {
+    let b = bench("moved");
+    let (from, to) = (b.dir.join("Photos"), b.dir.join("Photos 2"));
+    fs::write(from.join("Trip/Lisbon.txt"), "Tram 28 leaves from Martim Moniz at 8 in the morning").unwrap();
+    let s = b.connect(&from);
+    assert_eq!(b.read(s), 1);
+    let id = b.id("Lisbon.txt");
+    store::save(&mut b.keep.db.lock().unwrap(), serde_json::from_value(serde_json::json!({ "add": [[7, "Trip"]], "items": [{ "id": id, "bin": 0, "later": 0, "lead": null, "fo": [[7, 1]] }] })).unwrap()).unwrap();
+    fs::rename(&from, &to).unwrap();
+    store::moved(&mut b.keep.db.lock().unwrap(), from.to_str().unwrap(), to.to_str().unwrap()).unwrap();
+    assert_eq!(b.read(s), 0);
+    let all = b.items();
+    assert_eq!((all.len(), all[0]["id"].as_i64(), all[0]["fo"][0][0].as_i64()), (1, Some(id), Some(7)));
 }
 
 /// With only screenshots chosen, finds renamed ones and leaves other PNGs out
@@ -230,8 +518,16 @@ fn coarse_clock() {
     let id = b.id("a.jpg");
     b.keep.db.lock().unwrap().execute("update file set mtime = mtime + 1500 where id = ?", [id]).unwrap();
     files::place(&b.keep.db.lock().unwrap(), &b.keep.cache, id, &from.join("a.jpg"), s).unwrap();
-    let list = serde_json::from_value::<Vec<files::Move>>(serde_json::json!([{ "id": id, "folder": "Trip" }])).unwrap();
-    assert!(files::relocate(&b.keep, &b.dir.join("Keepskip"), &list, &|_| {}).unwrap().list[0].ok);
+    // An edited file can still be moved, and the next read picks up the change
+    fs::write(from.join("a.jpg"), fs::read(from.join("a.jpg")).unwrap().into_iter().chain([0; 9]).collect::<Vec<_>>()).unwrap();
+    b.folder(1, &b.dir, "Away");
+    assert_eq!(b.put(&[id], Some(1)), [None]);
+    let size = |z: u64| b.items()[0]["z"].as_u64().unwrap() == z;
+    let now = fs::metadata(b.dir.join("Away/a.jpg")).unwrap().len();
+    assert!(size(now - 9));
+    let away = b.keep.db.lock().unwrap().query_row("select id from source where root = 1", [], |r| r.get(0)).unwrap();
+    b.read(away);
+    assert!(size(now));
 }
 
 /// Mac only. Samples sent to the Trash are removed again.
@@ -328,9 +624,10 @@ mod mac {
             let s = b.connect(&from);
             b.read(s);
             let before = tree(&from);
-            let list = serde_json::json!([{ "id": b.id("Coast.jpg"), "folder": "Trip" }, { "id": b.id("Harbor.jpg"), "folder": "Trip" }, { "id": b.id("Market.jpg"), "folder": "Trip" }]);
-            let m = files::relocate(&b.keep, &at.join("Keepskip"), &serde_json::from_value::<Vec<files::Move>>(list).unwrap(), &|_| {}).unwrap();
-            assert!(m.list.iter().all(|d| d.ok), "move {:?}", m.list.iter().map(|d| d.why).collect::<Vec<_>>());
+            fs::create_dir_all(at.join("Keepskip")).unwrap();
+            b.folder(1, &at.join("Keepskip"), "Trip");
+            let m = b.put(&[b.id("Coast.jpg"), b.id("Harbor.jpg"), b.id("Market.jpg")], Some(1));
+            assert!(m.iter().all(Option::is_none), "move {m:?}");
             assert!(tree(&from).is_empty());
             off().unwrap();
             assert!(!at.exists());
@@ -343,9 +640,7 @@ mod mac {
             let r = { let db = b.keep.db.lock().unwrap(); db.execute("update source set root = 0", []).unwrap(); db.query_row("select id from source where path like '/Volumes/%'", [], |r| r.get(0)).unwrap() };
             assert_eq!((b.read(r), b.items().len()), (0, 1), "a moved file was taken for a new one");
             let coast = b.id("Coast.jpg");
-            let u = files::undo(&b.keep, m.batch, &|_| {}).unwrap();
-            let back = u.iter().find(|d| d.id == coast).unwrap();
-            assert!(back.ok, "undo {:?}", back.why);
+            assert_eq!(b.put(&[coast], None), [None], "undo");
             let (old, new) = (before.iter().find(|f| f.0.ends_with("Coast.jpg")).unwrap(), tree(&from).into_iter().find(|f| f.0.ends_with("Coast.jpg")).unwrap());
             assert!(old.0 == new.0 && old.1 == new.1);
             let gap = old.2.duration_since(new.2).unwrap_or_else(|e| e.duration());
@@ -396,7 +691,7 @@ fn back_up_and_restore() {
     set("lang", "ja");
     set("window", "[1000,700,false]");
     let id = b.id("a.jpg");
-    b.keep.db.lock().unwrap().execute_batch(&format!("insert into folder values (1, 'Spring'); insert into member values ({id}, 1, 1)")).unwrap();
+    b.keep.db.lock().unwrap().execute_batch(&format!("insert into folder (id, name) values (1, 'Spring'); insert into member values ({id}, 1, 1)")).unwrap();
     let (to, was) = (b.dir.join("backup.keepskip"), b.items());
     store::backup(&b.keep, &to).unwrap();
     store::backup(&b.keep, &to).unwrap(); // Can be saved again under the same name
@@ -413,7 +708,7 @@ fn back_up_and_restore() {
     assert_eq!(pics::usage(&b.keep.cache), 300);
     store::restore(&b.keep, &to).unwrap();
     assert_eq!(b.items(), was);
-    assert_eq!(store::folders(&b.keep.db.lock().unwrap()).unwrap(), [(1, "Spring".to_string())]);
+    assert_eq!(store::folders(&b.keep.db.lock().unwrap()).unwrap(), [store::Folder { id: 1, name: "Spring".into(), path: None, made: false, own: false }]);
     assert_eq!((get("lang").as_deref(), get("window").as_deref()), (Some("ja"), Some("[1500,900,true]")));
     assert_eq!(pics::usage(&b.keep.cache), 0);
     assert!(b.keep.cache.join("not ours.txt").exists());
@@ -464,8 +759,9 @@ fn program_files_stay() {
     put("article.html");
     let r = files::delete(&b.keep, &[tool, page], false, &|_| {}).unwrap();
     assert!(r.iter().all(|d| d.why == Some("app")));
-    let list = serde_json::json!([{ "id": tool, "folder": "Trip" }]);
-    assert_eq!(files::relocate(&b.keep, &b.dir.join("Keepskip"), &serde_json::from_value::<Vec<files::Move>>(list).unwrap(), &|_| {}).unwrap().list[0].why, Some("app"));
+    b.folder(1, &b.dir, "Away");
+    assert_eq!(files::settle(&b.keep, &[(tool, Some(1))], &[], &|_| {}).unwrap()[0].why, Some("app"));
+    assert_eq!(files::found(&b.keep, 2, &from.join("Tool"), Some("Mine")).err(), Some("app"));
     assert!(from.join("Tool/skin/back.jpg").exists() && from.join("article_files/ad.jpg").exists());
     b.read(s);
     assert_eq!(names(), ["a.jpg", "diary.txt", "render.jpg", "win.jpg"]);
@@ -556,7 +852,7 @@ fn deleting_does_not_wait_for_a_quiet_read() {
         let seen = std::cell::RefCell::new(Vec::new());
         let done = files::delete(&b.keep, &ids, false, &|n| seen.borrow_mut().push(n)).unwrap();
         assert!(done.iter().all(|d| d.ok) && done.len() == 20);
-        assert_eq!(*seen.borrow(), [16, 20]);
+        assert!(seen.borrow().is_sorted() && seen.borrow().len() >= 20 && seen.borrow()[0] == 1 && seen.borrow().last() == Some(&20), "{seen:?}"); // Counts every file, not just every batch
         drop(mine);
     });
     assert!((0..20).all(|i| !from.join(format!("gone {i}.txt")).exists()));
@@ -600,4 +896,33 @@ fn similar_shots() {
     assert!(store::alike(&b.keep, false).unwrap().is_empty());
     b.keep.db.lock().unwrap().execute("insert into member values (?, 0, 1)", [a[0]]).unwrap();
     assert_eq!(store::alike(&b.keep, true).unwrap(), [a[1..].to_vec()]);
+}
+
+/// A file the system never answers about doesn't hold up the rest, and the user can stop halfway
+#[test]
+fn waits_only_so_long() {
+    use std::time::Duration;
+    let (quiet, soon) = (Duration::from_millis(300), std::time::Instant::now());
+    let n = std::cell::Cell::new(0);
+    let (out, late) = files::aside(3, quiet, &Default::default(), &|| n.set(n.get() + 1), |tell, quit| {
+        tell.send((0, Ok(None))).unwrap();
+        while !quit.load(std::sync::atomic::Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    });
+    assert!(late && out[0].is_some() && out[1].is_none() && n.get() == 1);
+    assert!(soon.elapsed() < Duration::from_secs(1), "{:?}", soon.elapsed());
+    let halt = std::sync::atomic::AtomicBool::new(false);
+    let (out, late) = files::aside(50, Duration::from_secs(5), &halt, &|| halt.store(true, std::sync::atomic::Ordering::Relaxed), |tell, quit| {
+        for i in 0..50 {
+            if quit.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
+            tell.send((i, Ok(None))).unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    let gone = out.iter().flatten().count();
+    assert!(!late && (1..10).contains(&gone), "{gone}");
 }

@@ -1,6 +1,6 @@
 [package]
 name = "keepskip"
-version = "0.1.6"
+version = "0.1.7"
 description = "Sort the photos, videos, notes and other files scattered around your computer, one at a time"
 repository = "https://github.com/kwanuph/Keepskip"
 license = "MPL-2.0"
@@ -15,13 +15,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
-tauri = { version = "2.13", features = [] }
+tauri = { version = "2.13", default-features = false, features = ["wry", "compression", "common-controls-v6"] }
 tauri-plugin-dialog = "2.9"
-tauri-plugin-single-instance = "2.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.44", features = ["bundled"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 kamadak-exif = "0.6"
 rayon = "1.12"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -30,20 +29,29 @@ encoding_rs = "0.8"
 quick-xml = "0.42"
 unicode-normalization = "0.1"
 
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2.5"
+
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62"
-windows = { version = "0.62", features = ["Data_Pdf", "Foundation", "Foundation_Collections", "Storage", "Storage_Streams", "System_UserProfile", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Data_Pdf", "Foundation", "Foundation_Collections", "Storage", "Storage_Streams", "System_UserProfile", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(target_vendor = "apple")'.dependencies]
 libc = "0.2"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSData", "NSDictionary", "NSError", "NSFileManager", "NSString", "NSURL", "NSUserDefaults"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSFileManager", "NSLocale", "NSString", "NSURL", "NSUserDefaults"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "CFDictionary", "CFNumber", "CFString", "CFURL"] }
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGAffineTransform", "CGColorSpace", "CGContext", "CGImage", "CGPDFDocument", "CGPDFPage", "CGBitmapContext"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "CGAffineTransform", "CGColorSpace", "CGContext", "CGImage", "CGPDFDocument", "CGPDFPage", "CGBitmapContext"] }
 objc2-image-io = { version = "0.3", default-features = false, features = ["std", "CGImageSource", "objc2-core-graphics"] }
-objc2-quick-look-thumbnailing = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-core-graphics", "QLThumbnailGenerationRequest", "QLThumbnailGenerator", "QLThumbnailRepresentation"] }
 block2 = "0.6"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
+objc2-quick-look-thumbnailing = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-core-graphics", "QLThumbnailGenerationRequest", "QLThumbnailGenerator", "QLThumbnailRepresentation"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-core-location = { version = "0.3", default-features = false, features = ["std", "CLLocation"] }
+objc2-photos = { version = "0.3", default-features = false, features = ["std", "block2", "dispatch2", "objc2-core-foundation", "objc2-core-location", "PHAsset", "PHAssetChangeRequest", "PHAssetCollectionChangeRequest", "PHAssetResource", "PHChangeRequest", "PHCollection", "PHError", "PHFetchOptions", "PHFetchResult", "PHImageManager", "PHObject", "PHPhotoLibrary", "PhotosTypes"] }
 
 [profile.dev]
 debug = "line-tables-only"
@@ -53,5 +61,27 @@ opt-level = 2
 
 [profile.release]
 codegen-units = 1
-lto = "thin"
+lto = "fat"
 strip = true
+
+# Small everywhere except where speed can be felt: our own code, pictures and comparing files
+[profile.release.package."*"]
+opt-level = "s"
+[profile.release.package.image]
+opt-level = 2
+[profile.release.package.zune-jpeg]
+opt-level = 2
+[profile.release.package.zune-core]
+opt-level = 2
+[profile.release.package.png]
+opt-level = 2
+[profile.release.package.fdeflate]
+opt-level = 2
+[profile.release.package.miniz_oxide]
+opt-level = 2
+[profile.release.package.image-webp]
+opt-level = 2
+[profile.release.package.blake3]
+opt-level = 2
+[profile.release.package.libsqlite3-sys]
+opt-level = 2

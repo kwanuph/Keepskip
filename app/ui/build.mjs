@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url)), out = join(here, '..', 'dist'), read = f => readFileSync(join(here, f), 'utf8');
-const parts = ['engine', 'slab', 'lang', 'base', 'wait', 'mode', 'bead', 'glass', 'load', 'scene', 'pages', 'guide', 'table', 'drop', 'show', 'sort', 'tour', 'play', 'files', 'dirs', 'view', 'manage', 'update', 'prefs', 'first', 'input'];
+const parts = ['engine', 'slab', 'lang', 'base', 'wait', 'mode', 'bead', 'glass', 'tiles', 'load', 'scene', 'pages', 'guide', 'table', 'phone', 'drop', 'show', 'sort', 'tour', 'play', 'files', 'real', 'auto', 'flow', 'dirs', 'view', 'manage', 'update', 'prefs', 'first', 'input'];
 const code = `const WORD = ${JSON.stringify(read('logo/word.svg'))};\n${parts.map(f => read(f + '.js')).join('\n')}`;
 // All files share one scope, so names must be unique. Duplicate functions don't raise an error in a script, so parse it as a module to catch them.
 const trial = join(tmpdir(), `keepskip-${process.pid}.mjs`); writeFileSync(trial, code); const { status, stderr } = spawnSync(process.execPath, ['--check', trial], { encoding: 'utf8' }); rmSync(trial); if (status) { console.error(stderr); process.exit(1); }

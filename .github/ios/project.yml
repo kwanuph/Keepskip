@@ -1,0 +1,21 @@
+# xcodegen: a UI test that drives the installed app from outside, with no app of its own
+name: Check
+options:
+  createIntermediateGroups: true
+targets:
+  Check:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Check.swift]
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      PRODUCT_BUNDLE_IDENTIFIER: co.antimeridian.keepskip.check
+      SWIFT_VERSION: "5.0"
+schemes:
+  Check:
+    build:
+      targets:
+        Check: [test]
+    test:
+      targets: [Check]

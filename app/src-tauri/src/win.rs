@@ -1,20 +1,21 @@
 //! Windows only: thumbnails, the Recycle Bin, drives
 
+use crate::files::Fate;
 use crate::pics::Miss;
 use image::RgbImage;
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::fs::Metadata;
 use std::io;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
 use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
 use windows::Storage::StorageFile;
 use windows::Storage::Streams::{DataReader, InMemoryRandomAccessStream};
-use windows::Win32::Foundation::{E_ABORT, HWND, LPARAM, SIZE, WPARAM};
+use windows::Win32::Foundation::{E_ABORT, GENERIC_READ, HWND, LPARAM, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::UI::Shell::*;
@@ -54,6 +55,28 @@ pub fn thumb(path: &Path, size: u32) -> Result<RgbImage, Miss> {
         let img = pixels(bmp);
         let _ = DeleteObject(bmp.into());
         img.ok_or(Miss::Never)
+    }
+}
+
+/// A JPEG that's made smaller while it's read, which is several times faster than reading all of it first. Not turned upright yet.
+pub fn shrink(path: &Path, size: u32) -> Option<RgbImage> {
+    unsafe {
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let frame = wic.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).ok()?.GetFrame(0).ok()?;
+        if ![GUID_WICPixelFormat24bppBGR, GUID_WICPixelFormat8bppGray].contains(&frame.GetPixelFormat().ok()?) {
+            return None;
+        }
+        let (mut w, mut h) = (0, 0);
+        frame.GetSize(&mut w, &mut h).ok()?;
+        let k = (size as f64 / w.max(h).max(1) as f64).min(1.);
+        let [w, h] = [w, h].map(|v| ((v as f64 * k).round() as u32).max(1));
+        let small = wic.CreateBitmapScaler().ok()?;
+        small.Initialize(&frame, w, h, WICBitmapInterpolationModeFant).ok()?;
+        let out = wic.CreateFormatConverter().ok()?;
+        out.Initialize(&small, &GUID_WICPixelFormat24bppRGB, WICBitmapDitherTypeNone, None, 0., WICBitmapPaletteTypeCustom).ok()?;
+        let mut px = vec![0u8; (w * h * 3) as usize];
+        out.CopyPixels(std::ptr::null(), w * 3, &mut px).ok()?;
+        RgbImage::from_raw(w, h, px)
     }
 }
 
@@ -110,12 +133,22 @@ pub fn page(path: &Path, n: u32, size: u32) -> Option<RgbImage> {
     image::load_from_memory(&draw().ok()?).ok().map(|i| i.into_rgb8())
 }
 
-type Log = Rc<RefCell<Vec<(String, Result<Option<PathBuf>, &'static str>)>>>;
-
 /// Checks right before deleting that the file really goes to the Recycle Bin, and stops if it doesn't
 #[implement(IFileOperationProgressSink)]
 struct Watch {
-    log: Log,
+    tell: Sender<(usize, Fate)>,
+    quit: Arc<AtomicBool>,
+    /// The files, in the form Explorer answers with
+    names: Vec<String>,
+}
+
+impl Watch {
+    fn say(&self, p: String, r: Fate) {
+        let p = long(Path::new(&p)).to_lowercase();
+        if let Some(i) = self.names.iter().position(|n| *n == p) {
+            let _ = self.tell.send((i, r));
+        }
+    }
 }
 
 fn full(item: &Ref<IShellItem>) -> Option<String> {
@@ -139,17 +172,20 @@ impl IFileOperationProgressSink_Impl for Watch_Impl {
     fn PreCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> Win<()> { Ok(()) }
     fn PostCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> Win<()> { Ok(()) }
     fn PreDeleteItem(&self, flags: u32, item: Ref<IShellItem>) -> Win<()> {
+        if self.quit.load(Ordering::Relaxed) {
+            return Err(E_ABORT.into());
+        }
         if flags & TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32 != 0 {
             return Ok(());
         }
         if let Some(p) = full(&item) {
-            self.log.borrow_mut().push((p, Err("nobin")));
+            self.say(p, Err("nobin"));
         }
         Err(E_ABORT.into())
     }
     fn PostDeleteItem(&self, _: u32, item: Ref<IShellItem>, hr: HRESULT, to: Ref<IShellItem>) -> Win<()> {
         if let Some(p) = full(&item) {
-            self.log.borrow_mut().push((p, if hr.is_ok() { Ok(full(&to).map(PathBuf::from)) } else { Err("busy") }));
+            self.say(p, if hr.is_ok() { Ok(full(&to).map(PathBuf::from)) } else { Err("busy") });
         }
         Ok(())
     }
@@ -169,50 +205,23 @@ unsafe fn operation() -> Win<IFileOperation> {
     }
 }
 
-/// Moves to the Recycle Bin. A file that wouldn't go there is left alone and "nobin" is returned.
-pub fn trash(path: &Path) -> Result<Option<PathBuf>, &'static str> {
-    let log: Log = Default::default();
+/// Moves files to the Recycle Bin at once, which takes about a third of the time. A file that wouldn't go there is left alone and "nobin" is said. Runs on a thread of its own (see `files::aside`).
+pub fn trash(paths: &[PathBuf], tell: &Sender<(usize, Fate)>, quit: &Arc<AtomicBool>) {
+    enter();
+    let names = paths.iter().map(|p| long(p).to_lowercase()).collect(); // While they're still there
+    let watch: IFileOperationProgressSink = Watch { tell: tell.clone(), quit: quit.clone(), names }.into();
     let run = || -> Win<()> {
         unsafe {
             let op = operation()?;
-            let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
-            let watch: IFileOperationProgressSink = Watch { log: log.clone() }.into();
-            op.DeleteItem(&item, &watch)?;
-            op.PerformOperations()
-        }
-    };
-    let done = run();
-    let told = log.borrow_mut().pop().map(|(_, r)| r);
-    match told {
-        Some(r) => r,
-        None if done.is_ok() && !path.exists() => Ok(None),
-        None => Err("busy"),
-    }
-}
-
-/// Moves several files to the Recycle Bin at once, which takes about a third of the time. Files Windows gave no clear answer for are tried again on their own.
-pub fn trash_all(paths: &[&Path]) -> Vec<Result<Option<PathBuf>, &'static str>> {
-    let log: Log = Default::default();
-    let run = || -> Win<()> {
-        unsafe {
-            let op = operation()?;
-            let watch: IFileOperationProgressSink = Watch { log: log.clone() }.into();
             for p in paths {
-                op.DeleteItem(&SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(*p), None)?, &watch)?;
+                op.DeleteItem(&SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(&**p), None)?, &watch)?;
             }
             op.PerformOperations()
         }
     };
-    let names: Vec<String> = paths.iter().map(|p| long(p).to_lowercase()).collect(); // While they're still there
-    if paths.len() > 1 {
-        let _ = run();
-    }
-    let mut told: HashMap<String, _> = log.borrow_mut().drain(..).map(|(p, r)| (long(Path::new(&p)).to_lowercase(), r)).collect();
-    paths.iter().zip(names).map(|(p, name)| match told.remove(&name) {
-        Some(Ok(to)) => Ok(to),
-        _ if paths.len() > 1 && std::fs::symlink_metadata(p).is_err() => Ok(None),
-        _ => trash(p),
-    }).collect()
+    let _ = run();
+    drop(watch);
+    unsafe { CoUninitialize() };
 }
 
 fn wide(p: &Path) -> Vec<u16> {

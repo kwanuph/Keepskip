@@ -1,0 +1,91 @@
+# Builds the iPhone app and tries it in a simulator on a GitHub Mac: loads photos, sorts them with swipes, plays a video, makes and deletes folders, deletes two photos and sorts the rest automatically.
+# Also runs the tests on the Mac, which shares code with the iPhone. Nothing is signed or sent to Apple.
+name: ios
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios]
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  code:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup update stable --no-self-update && rustup target add aarch64-apple-ios
+      - run: node ui/build.mjs
+      - name: Test on the Mac with sample files
+        run: cargo test --lib -- --nocapture --test-threads=1
+        working-directory: app/src-tauri
+      - name: Check the code for a real iPhone
+        run: cargo check --lib --target aarch64-apple-ios
+        working-directory: app/src-tauri
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup update stable --no-self-update && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - run: npm ci
+      - name: Make the Xcode project
+        run: |
+          npx tauri ios init --ci --skip-targets-install
+          npx tauri icon src-tauri/icons/source.png -o "$RUNNER_TEMP/icons"
+          cat src-tauri/gen/apple/project.yml
+          plutil -p src-tauri/gen/apple/*_iOS/Info.plist
+      - name: Build the app
+        run: npx tauri ios build --debug --target aarch64-sim --ci
+      - name: Start a simulator with sample photos
+        run: |
+          s="$RUNNER_TEMP/look"; m="$RUNNER_TEMP/media"; mkdir -p "$s" "$m"
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key) | reverse | .[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone 17"))][0].udid')
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b; xcrun simctl list devices booted
+          i=0; for f in ui/load/*.webp ui/load/*.webp ui/load/*.webp; do i=$((i+1)); sips -s format jpeg -c $((690-i*40)) $((990-i*30)) "$f" --out "$m/IMG_10$i.jpg" >/dev/null; done
+          xcrun simctl io "$id" recordVideo --codec=h264 "$m/clip.mp4" & sleep 5; kill -INT $!; wait || true
+          ls -la "$m"; for f in "$m"/*; do xcrun simctl addmedia "$id" "$f"; done
+          a=$(find src-tauri/gen/apple/build -name '*.app' -type d | head -1); echo "$a"; plutil -p "$a/Info.plist"; xcrun simctl install "$id" "$a"
+          echo "PHONE=$id" >> "$GITHUB_ENV"; echo "LOOK=$s" >> "$GITHUB_ENV"
+      - name: Load, sort and delete with real touches
+        run: |
+          cp -R ../.github/ios "$RUNNER_TEMP/check"; cd "$RUNNER_TEMP/check"; xcodegen generate
+          TEST_RUNNER_OUT="$LOOK" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" -resultBundlePath "$LOOK/result.xcresult" 2>&1 | tee "$LOOK/test.log" | grep -vE '^ *(cd|export|builtin-|/Applications/Xcode)' | tail -120
+          exit "${PIPESTATUS[0]}"
+      - name: Compare the records with the photo library
+        run: |
+          data="$(xcrun simctl get_app_container "$PHONE" co.antimeridian.keepskip data)"; db=$(find "$data" -name 'keepskip.db'); lib="$HOME/Library/Developer/CoreSimulator/Devices/$PHONE/data/Media/PhotoData/Photos.sqlite"
+          sqlite3 "$db" '.schema' > "$LOOK/schema.txt"
+          gone=$(sqlite3 "$lib" 'select count(*) from ZASSET where ZTRASHEDSTATE = 1'); echo "Photos in Recently Deleted: $gone"; [ "$gone" = 2 ]
+          sqlite3 "$lib" 'select ZKIND, ZTRASHEDSTATE, count(*) from ZASSET group by 1, 2'
+          # Every folder in the app is an album with the same name. Trip was deleted again, so its album is gone too.
+          albums=$(sqlite3 "$lib" 'select ZTITLE from ZGENERICALBUM where ZKIND = 2 and ZTRASHEDSTATE = 0' | sort); folders=$(sqlite3 "$db" 'select name from folder' | sort); echo "Albums: $albums"; echo "Folders: $folders"; [ -n "$albums" ] && [ "$albums" = "$folders" ]
+          sqlite3 -header "$db" 'select * from file limit 30' || true
+      - name: Keep the logs
+        if: always()
+        run: |
+          xcrun simctl spawn "$PHONE" log show --last 10m --predicate 'process == "Keepskip"' --style compact 2>/dev/null | tail -400 > "$LOOK/app.log" || true
+          cp ~/Library/Logs/DiagnosticReports/*eepskip* "$LOOK" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone
+          path: |
+            ${{ runner.temp }}/look
+            !${{ runner.temp }}/look/result.xcresult
+          if-no-files-found: ignore
+          retention-days: 7

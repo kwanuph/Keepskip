@@ -27,7 +27,8 @@ const full = t => fm('ymd', YMD).format(t), md = t => fm('md', MD).format(t), ym
 const AND = (z = '、') => (LANG === 'ja' ? '、' : LANG[0] === 'z' ? z : ', '), headCap = s => s[0].toUpperCase() + s.slice(1), cap0 = s => (LANG === 'es' || LANG === 'fr' ? headCap(s) : s); // The separator between names, and the first letter of a date used as a title
 const day1 = (t, less) => { const n = less && !/^(ko|ja|zh)/.test(LANG) ? 'short' : 'long', o = { month: n, day: 'numeric', weekday: n }; return cap0((part(t)[0] === new Date().getFullYear() ? fm('mdw' + n, o) : fm('ymdw' + n, { year: 'numeric', ...o })).format(t)); }; // less: abbreviated, for narrow windows
 const clock = t => fm('hm' + hours, { hour: 'numeric', minute: '2-digit', ...(hours === '12' ? { hour12: true } : hours === '24' ? { hourCycle: 'h23' } : {}) }).format(t), at2 = t => `${full(t)} ${clock(t)}`;
-function range1(a, b, year) { // The first and last of several days. year: include the year. Also used in folder names, so no slashes or special spaces.
+function range1(a, b, year, less) { // The first and last of several days. year: include the year. less: a short month. Also used in folder names, so no slashes or special spaces.
+  if (less && !/^(ko|ja|zh)/.test(LANG)) { const s = fm('mds', { month: 'short', day: 'numeric' }).formatRange(a, b).replace(/[\u2009\u202f]/g, ' '); return s.replace(/(\d\.?) – (?=\d)/, '$1–'); }
   const [y, m, d] = part(a), [Y, M, D] = part(b), one = y === Y && m === M; if (one && d === D) return year ? full(a) : md(a); year ||= y !== Y;
   const [u, v, w] = LANG === 'ko' ? ['년 ', '월 ', '일'] : 'jz'.includes(LANG[0]) ? '年月日' : []; if (u) return `${year ? y + u : ''}${m}${v}${d}${one ? `–${D}${w}` : `${w}–${y !== Y ? Y + u : ''}${M}${v}${D}${w}`}`;
   const s = (year ? fm('ymd', YMD) : fm('md', MD)).formatRange(a, b).replace(/[\u2009\u202f]/g, ' '); return one ? s.replace(' – ', '–') : s;

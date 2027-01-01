@@ -1,12 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Keepskip",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "identifier": "co.antimeridian.keepskip",
   "build": {
     "beforeDevCommand": "node ui/build.mjs",
     "beforeBuildCommand": "node ui/build.mjs",
-    "frontendDist": "../dist"
+    "frontendDist": "../dist",
+    "removeUnusedCommands": true
   },
   "app": {
     "withGlobalTauri": true,
@@ -38,6 +39,9 @@
       "signingIdentity": "-",
       "entitlements": "entitlements.plist",
       "files": { "Resources/ko.lproj": "lproj/ko.lproj", "Resources/en.lproj": "lproj/en.lproj", "Resources/ja.lproj": "lproj/ja.lproj", "Resources/zh-Hans.lproj": "lproj/zh-Hans.lproj", "Resources/zh-Hant.lproj": "lproj/zh-Hant.lproj", "Resources/es.lproj": "lproj/es.lproj", "Resources/fr.lproj": "lproj/fr.lproj", "Resources/de.lproj": "lproj/de.lproj" }
+    },
+    "iOS": {
+      "frameworks": ["Photos", "CoreLocation", "ImageIO"]
     },
     "windows": {
       "nsis": {

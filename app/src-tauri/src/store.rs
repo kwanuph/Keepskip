@@ -1,7 +1,7 @@
 //! The index. Nothing is ever written to the originals, only to this one file.
 
 use crate::scan::{self, Found, Meta, Walk};
-use crate::{Keep, guard, look, notes, os, pics};
+use crate::{Keep, albums, files, guard, library, look, notes, os, pics};
 use rayon::prelude::*;
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,11 @@ create table if not exists folder (id integer primary key, name text not null);
 create table if not exists member (file integer not null, folder integer not null, seq integer not null, primary key (file, folder));
 create table if not exists job (id integer primary key, batch integer not null, kind text not null, file integer not null, src text not null, dst text, state text not null, made text, at integer not null);
 create table if not exists setting (key text primary key, value text not null);
+create table if not exists seen (file integer primary key, stamp integer not null, gist integer not null, sharp real not null, gray blob not null);
+create table if not exists album (folder integer primary key, lib text not null unique, name text not null);
+create table if not exists placed (folder integer not null, file integer not null, primary key (folder, file));
+create table if not exists via (file integer primary key, lib text not null, name text not null);
+create table if not exists pass (path text primary key, data blob not null);
 ";
 const MORE: &str = "
 alter table file add column edit integer;
@@ -42,14 +47,25 @@ const ASIDE: &str = "
 create table aside (path text primary key, source integer not null, why text not null);
 update file set hide = 2 where hide = 0 and kind in ('photo', 'shot') and w between 1 and 128 and h between 1 and 128 and id not in (select file from member);
 ";
+const REAL: &str = "
+alter table folder add column path text;
+alter table folder add column made integer not null default 0;
+alter table folder add column own integer not null default 0;
+alter table file add column home text;
+";
+// folder: path is the real folder on disk, made says Keepskip created it, own says every file found inside counts as sorted into it. Folders from before version 5 have no path until the user moves their files.
+// home: where a file was before Keepskip moved it, so it can go back
 // edit: when a note was edited, title: shown instead of the file name, part: which of several notes in one place, rule: the rules it was read with, vault: an Obsidian vault inside the source, aside: a folder left out because a program or project uses it, look: what a photo looks like in 64 bits, for finding similar shots, hide: 1 if removed from Keepskip by hand, 2 if it's only an icon
 // member: folder 0 holds files the user chose to leave as they are
+// seen: what a photo looks like, for automatic sorting. It can always be made again.
+// album, placed, via: iPhone only, see albums.rs
+// pass: iPhone only, what opens a folder from the Files app again
 // twin: the lead of identical files, mate: the lead of files that travel together (Live Photo video, RAW), lead: the lead of a burst
 
 /// Raise this when we start reading something new from files. Files already indexed are read again next time.
 const RULE: i64 = 2;
 /// Layout of the index file
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 
 pub fn open(path: &Path) -> Sql<Connection> {
     let mut db = Connection::open(path)?;
@@ -64,7 +80,11 @@ pub fn open(path: &Path) -> Sql<Connection> {
         if was < 3 {
             tx.execute_batch(ASIDE)?;
         }
-        tx.execute_batch("alter table file add column look integer")?;
+        if was < 4 {
+            tx.execute_batch("alter table file add column look integer")?;
+        }
+        tx.execute_batch(REAL)?;
+        adopt(&tx)?;
         tx.pragma_update(None, "user_version", VERSION)?;
     }
     tx.commit()?;
@@ -126,6 +146,7 @@ pub fn restore(keep: &Keep, from: &Path) -> Result<(), String> {
                 tx.execute(&format!("delete from main.{t} {gone}"), [])?;
                 tx.execute(&format!("insert into main.{t} ({cols}) select {cols} from old.{t} {come}"), [])?;
             }
+            tx.execute("delete from main.seen", [])?;
             tx.commit()
         })();
         let _ = db.execute("detach old", []);
@@ -155,6 +176,9 @@ pub struct Source {
     /// Whether this drive has a Recycle Bin
     pub bin: bool,
     pub cloud: Option<&'static str>,
+    /// For a photo library, whether the user allowed all of it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub all: Option<bool>,
     /// The app's name if the folder belongs to a notes app. Deleting leaves the original in that app.
     pub app: Option<&'static str>,
 }
@@ -168,13 +192,14 @@ pub fn sources(db: &Connection) -> Sql<Vec<Source>> {
         let path: String = r.get(2)?;
         let p = Path::new(&path);
         let app = notes::app_of(&path);
-        let online = if app.is_some() { path == notes::APPLE || notes::sticky_at().is_some() } else { p.is_dir() };
-        Ok(Source { id: r.get(0)?, name: r.get(1)?, root: r.get(3)?, online, bin: app.is_none() && os::has_bin(p), cloud: cloud_of(p), app: app.or_else(|| p.join(".obsidian").is_dir().then_some("Obsidian")), path })
+        let photos = path == pics::LIBRARY;
+        let online = if app.is_some() { path == notes::APPLE || notes::sticky_at().is_some() } else if photos { library::allowed() } else { p.is_dir() };
+        Ok(Source { id: r.get(0)?, name: r.get(1)?, root: r.get(3)?, online, bin: photos || app.is_none() && os::has_bin(p), cloud: cloud_of(p), all: photos.then(library::full), app: app.or_else(|| p.join(".obsidian").is_dir().then_some("Obsidian")), path })
     })?.collect()
 }
 
 #[derive(Serialize)]
-struct Spot {
+pub struct Spot {
     f: i64,
     s: i64,
     n: String,
@@ -183,7 +208,53 @@ struct Spot {
     /// The app this note came from. Deleting leaves it there.
     #[serde(skip_serializing_if = "Option::is_none")]
     a: Option<&'static str>,
+    /// The folder it's in on disk, if that's one of the user's folders
+    #[serde(skip_serializing_if = "Option::is_none")]
+    g: Option<i64>,
+    /// Where it was before Keepskip moved it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    h: Option<String>,
 }
+
+/// What it takes to describe where files are
+pub struct Spots {
+    src: HashMap<i64, String>,
+    vaults: Vec<PathBuf>,
+    at: Where,
+    /// Photos an app saved to its own album, with the name of that album
+    via: HashMap<i64, String>,
+}
+
+impl Spots {
+    pub fn new(db: &Connection) -> Sql<Self> {
+        let src = db.prepare("select id, path from source")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?;
+        let vaults = db.prepare("select path from vault")?.query_map([], |r| Ok(PathBuf::from(r.get::<_, String>(0)?)))?.collect::<Sql<_>>()?;
+        let via = db.prepare("select file, name from via")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?;
+        Ok(Self { src, vaults, at: Where::new(db)?, via })
+    }
+
+    /// Reads one row of `COLS`, starting at column `i`
+    fn row(&self, r: &rusqlite::Row, i: usize) -> Sql<Spot> {
+        let (f, s, path, c, title, part, h): (i64, i64, String, bool, Option<String>, Option<String>, Option<String>) = (r.get(i)?, r.get(i + 1)?, r.get(i + 2)?, r.get(i + 3)?, r.get(i + 4)?, r.get(i + 5)?, r.get(i + 6)?);
+        let root = self.src.get(&s).map(String::as_str).unwrap_or("");
+        let from = notes::app_of(root);
+        let whole = part.as_ref().and_then(|k| path.strip_suffix(k.as_str())?.strip_suffix('|')).unwrap_or(&path);
+        let p = Path::new(whole);
+        let a = if from.is_some() { from } else if part.is_some() { Some("Evernote") } else if scan::ext(whole) == "json" { Some("Google Keep") } else if notes::notion(whole) { Some("Notion") } else { self.vaults.iter().any(|v| p.starts_with(v)).then_some("Obsidian") };
+        // A file with several notes appears as a folder
+        let photo = pics::asset(p).is_some(); // In the photo library, which has no folders or paths. The album of the app that saved it says where it came from.
+        let d = if photo { Path::new(self.via.get(&f).map_or("", String::as_str)) } else if from.is_some() { Path::new("") } else if part.is_some() { p } else { p.parent().unwrap_or(p) };
+        let d = d.strip_prefix(root).unwrap_or(d);
+        let n = title.or_else(|| (part.is_some() || photo).then(String::new)).unwrap_or_else(|| scan::joined(&p.file_name().unwrap_or_default().to_string_lossy()));
+        Ok(Spot { f, s, n, d: scan::joined(&d.to_string_lossy()), c, a, g: self.at.of(whole).map(|g| g.0), h })
+    }
+
+    pub fn of(&self, db: &Connection, id: i64) -> Sql<Option<Spot>> {
+        db.query_row(&format!("select {COLS} from file where id = ?"), [id], |r| self.row(r, 0)).optional()
+    }
+}
+
+const COLS: &str = "id, source, path, cloud, title, part, home";
 
 #[derive(Serialize)]
 struct Item {
@@ -233,35 +304,23 @@ const HEAD: usize = 2000;
 
 /// Every item, for the page
 pub fn items(db: &Connection) -> Sql<String> {
-    let src: HashMap<i64, String> = db.prepare("select id, path from source")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?;
-    let vaults: Vec<PathBuf> = db.prepare("select path from vault")?.query_map([], |r| Ok(PathBuf::from(r.get::<_, String>(0)?)))?.collect::<Sql<_>>()?;
-    let spot = |f: i64, s: i64, path: String, c: bool, title: Option<String>, part: Option<String>| {
-        let root = src.get(&s).map(String::as_str).unwrap_or("");
-        let from = notes::app_of(root);
-        let whole = part.as_ref().and_then(|k| path.strip_suffix(k.as_str())?.strip_suffix('|')).unwrap_or(&path);
-        let p = Path::new(whole);
-        let a = if from.is_some() { from } else if part.is_some() { Some("Evernote") } else if scan::ext(whole) == "json" { Some("Google Keep") } else if notes::notion(whole) { Some("Notion") } else { vaults.iter().any(|v| p.starts_with(v)).then_some("Obsidian") };
-        // A file with several notes appears as a folder
-        let d = if from.is_some() { Path::new("") } else if part.is_some() { p } else { p.parent().unwrap_or(p) };
-        let d = d.strip_prefix(root).unwrap_or(d);
-        let n = title.or_else(|| part.is_some().then(String::new)).unwrap_or_else(|| scan::joined(&p.file_name().unwrap_or_default().to_string_lossy()));
-        Spot { f, s, n, d: scan::joined(&d.to_string_lossy()), c, a }
-    };
+    let spots = Spots::new(db)?;
     let mut fo: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
     for r in db.prepare("select file, folder, seq from member order by file, seq")?.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))? {
         let (f, m) = r?;
         fo.entry(f).or_default().push(m);
     }
     let mut twins: HashMap<i64, Vec<Spot>> = HashMap::new();
-    for r in db.prepare("select twin, id, source, path, cloud, title, part from file where twin is not null and lost = 0 order by id")?.query_map([], |r| Ok((r.get::<_, i64>(0)?, spot(r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))))? {
+    for r in db.prepare(&format!("select twin, {COLS} from file where twin is not null and lost = 0 order by id"))?.query_map([], |r| Ok((r.get::<_, i64>(0)?, spots.row(r, 1)?)))? {
         let (t, s) = r?;
         twins.entry(t).or_default().push(s);
     }
     let mates: HashMap<i64, i64> = db.prepare("select mate, count(*) from file where mate is not null group by mate")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?;
-    let list: Vec<Item> = db.prepare("select id, kind, t, exact, size, w, h, lat, lon, secs, body, lost, lead, bin, later, source, path, cloud, title, part, edit from file where twin is null and mate is null and hide = 0 order by id")?.query_map([], |r| {
+    let list: Vec<Item> = db.prepare(&format!("select id, kind, t, exact, size, w, h, lat, lon, secs, body, lost, lead, bin, later, edit, path, {COLS} from file where twin is null and mate is null and hide = 0 order by id"))?.query_map([], |r| {
         let (id, k, path): (i64, String, String) = (r.get(0)?, r.get(1)?, r.get(16)?);
-        let recorded = k == "video" && scan::recorded(&path);
-        let mut sp = vec![spot(id, r.get(15)?, path, r.get(17)?, r.get(18)?, r.get(19)?)];
+        let title: Option<String> = r.get(21)?;
+        let recorded = k == "video" && scan::recorded(title.as_deref().unwrap_or(&path));
+        let mut sp = vec![spots.row(r, 17)?];
         sp.extend(twins.remove(&id).unwrap_or_default());
         let g = r.get::<_, Option<f64>>(7)?.zip(r.get(8)?);
         let mut b: Option<String> = r.get(10)?;
@@ -269,7 +328,7 @@ pub fn items(db: &Connection) -> Sql<String> {
         if let (Some(b), Some(n)) = (&mut b, cut) {
             b.truncate(n);
         }
-        Ok(Item { id, k, t: r.get(2)?, x: r.get(3)?, z: r.get(4)?, w: r.get(5)?, h: r.get(6)?, g, sec: r.get(9)?, b, l: cut.is_some(), e: r.get(20)?, r: recorded, lost: r.get(11)?, m: mates.get(&id).copied().unwrap_or(0), lead: r.get(12)?, bin: r.get(13)?, later: r.get(14)?, fo: fo.remove(&id).unwrap_or_default(), sp })
+        Ok(Item { id, k, t: r.get(2)?, x: r.get(3)?, z: r.get(4)?, w: r.get(5)?, h: r.get(6)?, g, sec: r.get(9)?, b, l: cut.is_some(), e: r.get(15)?, r: recorded, lost: r.get(11)?, m: mates.get(&id).copied().unwrap_or(0), lead: r.get(12)?, bin: r.get(13)?, later: r.get(14)?, fo: fo.remove(&id).unwrap_or_default(), sp })
     })?.collect::<Sql<_>>()?;
     Ok(serde_json::to_string(&list).unwrap_or("[]".into()))
 }
@@ -300,8 +359,150 @@ pub fn aside(db: &Connection) -> Sql<Vec<(i64, String, String)>> {
     })?.collect()
 }
 
-pub fn folders(db: &Connection) -> Sql<Vec<(i64, String)>> {
-    db.prepare("select id, name from folder order by id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+/* ---------- Folders ---------- */
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Folder {
+    pub id: i64,
+    pub name: String,
+    /// The real folder. Folders from before version 5 don't have one yet.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// Whether Keepskip created it, so it can be removed again once it's empty
+    #[serde(default)]
+    pub made: bool,
+    /// Whether every file found inside counts as sorted into it
+    #[serde(default)]
+    pub own: bool,
+}
+
+pub fn folders(db: &Connection) -> Sql<Vec<Folder>> {
+    db.prepare("select id, name, path, made, own from folder order by id")?.query_map([], |r| Ok(Folder { id: r.get(0)?, name: r.get(1)?, path: r.get(2)?, made: r.get(3)?, own: r.get(4)? }))?.collect()
+}
+
+pub fn keep_folder(db: &Connection, f: &Folder) -> Sql<usize> {
+    db.execute("insert into folder (id, name, path, made, own) values (?, ?, ?, ?, ?) on conflict (id) do update set name = excluded.name, path = excluded.path, made = excluded.made, own = excluded.own", params![f.id, f.name, f.path, f.made, f.own])
+}
+
+/// A path written one way, for comparing. A Mac can store the same name in two forms, and Windows ignores case.
+pub fn key(path: &str) -> String {
+    let s = scan::joined(path);
+    if cfg!(windows) { s.to_lowercase() } else { s }
+}
+
+/// Whether `path` is inside `dir`, both written by `key`
+fn within(path: &str, dir: &str) -> bool {
+    path.len() > dir.len() && path.starts_with(dir) && (dir.ends_with(['/', '\\']) || path[dir.len()..].starts_with(['/', '\\']))
+}
+
+/// The real folders, innermost first, to look up which one a file is in
+pub struct Where(Vec<(i64, String, bool)>);
+
+impl Where {
+    pub fn new(db: &Connection) -> Sql<Self> {
+        let mut l: Vec<_> = folders(db)?.into_iter().filter_map(|f| Some((f.id, key(&f.path?), f.own))).collect();
+        l.sort_by_key(|f| std::cmp::Reverse(f.1.len()));
+        Ok(Self(l))
+    }
+
+    /// The folder and whether everything in it counts as sorted
+    pub fn of(&self, path: &str) -> Option<(i64, bool)> {
+        if self.0.is_empty() {
+            return None;
+        }
+        let p = key(path);
+        self.0.iter().find(|f| within(&p, &f.1)).map(|f| (f.0, f.2))
+    }
+}
+
+/// Files the index knows inside a folder
+pub fn inside(db: &Connection, dir: &str) -> Sql<Vec<i64>> {
+    let dir = key(dir);
+    let mut out = Vec::new();
+    for r in db.prepare("select id, path from file where part is null and hide = 0")?.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+        let (id, p) = r?;
+        if within(&key(&p), &dir) {
+            out.push(id);
+        }
+    }
+    Ok(out)
+}
+
+/// A folder now has another path. Updates everything recorded inside it.
+pub fn repath(db: &Connection, was: &str, now: &str) -> Sql<()> {
+    let dir = key(was);
+    for (table, col) in [("file", "path"), ("file", "home"), ("folder", "path"), ("source", "path")] {
+        let l: Vec<(i64, String)> = db.prepare(&format!("select rowid, {col} from {table} where {col} is not null"))?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?;
+        for (id, p) in l {
+            let k = key(&p);
+            if k != dir && !within(&k, &dir) {
+                continue;
+            }
+            // Count names rather than letters, since the two forms of a path can differ in length
+            let rest: PathBuf = Path::new(&p).components().skip(Path::new(was).components().count()).collect();
+            let to = if rest.as_os_str().is_empty() { PathBuf::from(now) } else { Path::new(now).join(rest) };
+            db.execute(&format!("update {table} set {col} = ? where rowid = ?"), params![to.to_string_lossy(), id])?;
+        }
+    }
+    Ok(())
+}
+
+/// Before version 5 a folder was only a name. If everything in one already sits in a real folder with that name, it becomes that folder. The rest wait for the user, because their files would have to move.
+fn adopt(db: &Connection) -> Sql<()> {
+    let roots: Vec<String> = db.prepare("select path from source where root = 1")?.query_map([], |r| r.get::<_, String>(0))?.map(|p| p.map(|p| key(&p))).collect::<Sql<_>>()?;
+    let mut used = HashSet::new();
+    for f in folders(db)? {
+        let name = key(&files::dir_name(&f.name));
+        // Every place each item is in
+        let mut l: HashMap<i64, Vec<String>> = HashMap::new();
+        for q in ["select m.file, f.path, s.path from member m join file f on f.id = m.file join source s on s.id = f.source where m.folder = ? and f.lost = 0 and f.part is null", "select m.file, f.path, s.path from member m join file f on f.twin = m.file join source s on s.id = f.source where m.folder = ? and f.lost = 0 and f.part is null"] {
+            for r in db.prepare(q)?.query_map([f.id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))? {
+                let (id, path, src) = r?;
+                if notes::app_of(&src).is_none() {
+                    l.entry(id).or_default().push(path);
+                }
+            }
+        }
+        let mut dirs: Option<Vec<PathBuf>> = None;
+        for paths in l.values() {
+            let of: Vec<PathBuf> = paths.iter().flat_map(|p| Path::new(p).ancestors().skip(1).filter(|d| d.file_name().is_some_and(|n| key(&n.to_string_lossy()) == name)).map(Path::to_path_buf).collect::<Vec<_>>()).collect();
+            dirs = Some(match dirs {
+                None => of,
+                Some(d) => d.into_iter().filter(|d| of.contains(d)).collect(),
+            });
+        }
+        let Some(dir) = dirs.unwrap_or_default().into_iter().filter(|d| d.is_dir()).max_by_key(|d| d.as_os_str().len()) else { continue };
+        let path = dir.to_string_lossy().into_owned();
+        if used.insert(key(&path)) {
+            let ours = roots.iter().any(|r| within(&key(&path), r));
+            db.execute("update folder set path = ?, made = ?, own = ? where id = ?", params![path, ours, ours, f.id])?;
+        }
+    }
+    Ok(())
+}
+
+/// A number later than every choice made so far
+fn latest(db: &Connection) -> Sql<i64> {
+    db.query_row("select max(coalesce((select max(seq) from member), 0), coalesce((select max(max(bin, abs(later))) from file), 0))", [], |r| r.get(0))
+}
+
+/// A file that turned up in another place outside Keepskip belongs to the folder it's in now
+fn follow(db: &Connection, at: &Where, id: i64, path: &str) -> Sql<()> {
+    let Some((alone, lead, bin)) = db.query_row("select twin is null and mate is null, lead, bin > 0 from file where id = ?", [id], |r| Ok((r.get::<_, bool>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, bool>(2)?))).optional()? else { return Ok(()) };
+    if !alone || bin {
+        return Ok(()); // It goes along with another file, or it's about to be deleted
+    }
+    let now = at.of(path);
+    let was: Option<i64> = db.query_row("select m.folder from member m join folder d on d.id = m.folder where m.file = ? and d.path is not null", [lead.unwrap_or(id)], |r| r.get(0)).optional()?;
+    if was == now.map(|n| n.0) || was.is_none() && (lead.is_some() || !now.is_some_and(|n| n.1)) {
+        return Ok(());
+    }
+    db.execute("delete from member where file = ?", [id])?;
+    db.execute("update file set lead = null, home = null where id = ?", [id])?;
+    if let Some((g, _)) = now {
+        db.execute("insert into member values (?, ?, ?)", [id, g, latest(db)? + 1])?;
+    }
+    Ok(())
 }
 
 /* ---------- Saving choices ---------- */
@@ -309,7 +510,10 @@ pub fn folders(db: &Connection) -> Sql<Vec<(i64, String)>> {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub struct Change {
-    add: Vec<(i64, String)>,
+    add: Vec<Folder>,
+    /// Where files were before they were moved. Empty means they stay where they are now.
+    #[serde(default)]
+    home: Vec<(i64, String)>,
     drop: Vec<i64>,
     items: Vec<State>,
     set: HashMap<String, String>,
@@ -326,8 +530,11 @@ struct State {
 
 pub fn save(db: &mut Connection, c: Change) -> Sql<()> {
     let tx = db.transaction()?;
-    for (id, name) in c.add {
-        tx.execute("insert into folder values (?, ?) on conflict (id) do update set name = excluded.name", params![id, name])?;
+    for (id, path) in c.home {
+        tx.execute("update file set home = nullif(?, '') where id = ?", params![path, id])?;
+    }
+    for f in &c.add {
+        keep_folder(&tx, f)?;
     }
     for mut i in c.items {
         // If it was merged with an identical file in the meantime, write to that one. Skip files that are gone.
@@ -365,9 +572,27 @@ struct Row {
     rule: i64,
 }
 
+/// A source is at another path now. Its files keep what was chosen for them.
+#[cfg_attr(not(any(target_os = "ios", test)), allow(dead_code))]
+pub fn moved(db: &mut Connection, from: &str, to: &str) -> Sql<()> {
+    let tx = db.transaction()?;
+    tx.execute("update or replace source set path = ?2 where path = ?1", [from, to])?;
+    for t in ["file", "vault", "aside"] {
+        tx.execute(&format!("update or replace {t} set path = ?2 || substr(path, length(?1) + 1) where path = ?1 or substr(path, 1, length(?1) + 1) = ?1 || '/'"), [from, to])?;
+    }
+    tx.commit()
+}
+
+/// Whether a file, or a photo in the library, still exists
+pub fn there(path: &Path) -> bool {
+    pics::asset(path).map_or_else(|| fs::symlink_metadata(path).is_ok(), |id| library::there(&id))
+}
+
 pub struct Read {
     pub fresh: usize,
     pub gone: usize,
+    /// Whether folders changed because albums did in the Photos app
+    pub albums: bool,
 }
 
 /// A note read straight from an app
@@ -389,15 +614,17 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
         let other: Vec<PathBuf> = all.iter().filter(|s| s.0 != source).map(|s| PathBuf::from(&s.1)).collect();
         let known: HashMap<String, Row> = db.prepare("select path, id, source, size, mtime, cloud, lost, part, rule from file").map_err(fail)?
             .query_map([], |r| Ok((r.get(0)?, Row { id: r.get(1)?, source: r.get(2)?, size: r.get(3)?, mtime: r.get(4)?, cloud: r.get(5)?, lost: r.get(6)?, part: r.get(7)?, rule: r.get(8)? }))).map_err(fail)?.collect::<Sql<_>>().map_err(fail)?;
-        // Don't look for new files in the folder we move things into, only check that the known ones are intact
-        let want: HashSet<String> = if keepdir { HashSet::new() } else { get(&db, "picks").unwrap_or_default().split(' ').map(String::from).collect() };
+        // In a folder that was only added to put files in, don't look for new ones, only check that the known ones are intact. Folders Keepskip made are the exception: whatever is in them belongs there.
+        let ours = Where::new(&db).map_err(fail)?.0.iter().any(|f| f.2 && f.1 == key(&root));
+        let want: HashSet<String> = if keepdir && !ours { HashSet::new() } else { get(&db, "picks").unwrap_or_default().split(' ').map(String::from).collect() };
         (PathBuf::from(root), other, known, want)
     };
     let app = root.to_str().filter(|p| notes::app_of(p).is_some());
-    if app.is_none() && !root.is_dir() {
+    let photos = root.as_os_str() == pics::LIBRARY;
+    if app.is_none() && !photos && !root.is_dir() {
         return Err("off".into());
     }
-    if app.is_none() && guard::taken(&root) {
+    if app.is_none() && !photos && guard::taken(&root) {
         return Err("app".into());
     }
     keep.stop.store(false, Ordering::Relaxed);
@@ -406,12 +633,13 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
     let ended = || if yields() { "later" } else { "stop" };
     let told = Mutex::new(Instant::now());
     let due = || told.try_lock().is_ok_and(|mut t| t.elapsed().as_millis() > 80 && { *t = Instant::now(); true });
-    let walk = if let Some(a) = app { Walk { files: entries(keep, a)?, ..Default::default() } } else { scan::walk(&root, &other, &|k| want.contains(k), &mut |n, done| {
+    let mut go = |n, done| {
         if due() {
             tell(0, n, 0, done);
         }
         !stop()
-    }).map_err(|e| match e.kind() {
+    };
+    let walk = if let Some(a) = app { Walk { files: entries(keep, a)?, ..Default::default() } } else if photos { Walk { files: library::list(&|k| want.contains(k), &mut go).map_err(|e| if e == "stop" { ended() } else { e })?, ..Default::default() } } else { scan::walk(&root, &other, &|k| want.contains(k), &mut go).map_err(|e| match e.kind() {
         std::io::ErrorKind::PermissionDenied => "denied",
         std::io::ErrorKind::Interrupted => ended(),
         _ => "off",
@@ -441,7 +669,7 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
         }
     }
     // In the index but not seen this time. Check each one before believing it's gone.
-    let mut gone: Vec<(&String, &Row)> = known.iter().filter(|(p, r)| r.source == source && !seen.contains(*p) && fs::symlink_metadata(p).is_err()).collect();
+    let mut gone: Vec<(&String, &Row)> = known.iter().filter(|(p, r)| r.source == source && !seen.contains(*p) && !there(Path::new(p))).collect();
     // Files indexed before that turn out to belong to a program
     let shut: HashSet<&Path> = walk.aside.iter().map(|(p, _)| p.as_path()).collect();
     let owned: Vec<&Row> = known.iter().filter(|(p, r)| {
@@ -451,12 +679,13 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
     // Match files that were moved or renamed by size and modified time
     let mut moved = Vec::new();
     new.retain(|f| {
-        if known.contains_key(&f.path) {
+        if known.contains_key(&f.path) || photos {
             return true;
         }
         let part = f.note.as_ref().map(|n| &n.key);
         let Some(i) = gone.iter().position(|(p, r)| r.size == f.size && r.mtime == f.mtime && r.part.as_ref() == part && (part.is_some() || scan::ext(p) == scan::ext(&f.path))) else { return true };
-        moved.push((gone.swap_remove(i).1.id, f.path.clone()));
+        let (old, r) = gone.swap_remove(i);
+        moved.push((r.id, old.clone(), f.path.clone()));
         false
     });
 
@@ -499,9 +728,10 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
                 tx.execute("update file set source = ?, lost = 0, cloud = ? where id = ?", params![source, cloud, r.id])?;
             }
         }
-        for (id, path) in &moved {
+        for (id, _, path) in &moved {
             tx.execute("update file set path = ?, source = ?, lost = 0 where id = ?", params![path, source, id])?;
         }
+        renamed(&tx, &moved)?;
         tx.execute("delete from vault where source = ?", [source])?;
         for v in &walk.vaults {
             tx.execute("insert or replace into vault values (?, ?)", params![v.to_string_lossy(), source])?;
@@ -535,7 +765,8 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
             }
         }
         for (_, r) in &gone {
-            let kept: bool = tx.query_row("select exists (select 1 from member where file = ?1 and folder <> 0) and not exists (select 1 from file where twin = ?1)", [r.id], |r| r.get(0))?;
+            // A photo deleted in the Photos app is gone for good. If the user only stopped allowing it, it may come back.
+            let kept: bool = !(photos && library::full()) && tx.query_row("select exists (select 1 from member where file = ?1 and folder <> 0) and not exists (select 1 from file where twin = ?1)", [r.id], |r| r.get(0))?;
             if kept {
                 tx.execute("update file set lost = 1 where id = ?", [r.id])?; // Report the ones in folders whose originals are gone
             } else {
@@ -545,17 +776,52 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
             lost += 1;
         }
         pair(&tx, &ids)?;
+        let at = Where::new(&tx)?;
+        if !at.0.is_empty() {
+            for (id, _, path) in &moved {
+                follow(&tx, &at, *id, path)?;
+            }
+            for (f, _) in new.iter().zip(&metas).filter(|(f, m)| !m.skip && f.note.is_none() && !known.contains_key(&f.path)) {
+                if let Some(id) = tx.query_row("select id from file where path = ? and hide = 0", [&f.path], |r| r.get(0)).optional()? {
+                    follow(&tx, &at, id, &f.path)?;
+                }
+            }
+        }
         tx.commit()?;
-        Ok(Read { fresh, gone: lost })
+        Ok(Read { fresh, gone: lost, albums: false })
     };
-    let out = write().map_err(fail)?;
+    let mut out = write().map_err(fail)?;
     drop(db);
+    if photos {
+        out.albums = albums::pull(keep).map_err(fail)?;
+    }
     twins(keep, &yields, &|k, all, done| {
         if done >= 1. || due() {
             tell(2, k, all, done);
         }
     }).map_err(fail)?;
     Ok(out)
+}
+
+/// A folder that was renamed or moved outside Keepskip: its files turned up elsewhere with the same path inside it. `moved` holds each file's id, old path and new path.
+fn renamed(db: &Connection, moved: &[(i64, String, String)]) -> Sql<()> {
+    for f in folders(db)? {
+        let Some(was) = f.path.filter(|p| !Path::new(p).is_dir()) else { continue };
+        let n = Path::new(&was).components().count();
+        let mut to: HashMap<PathBuf, usize> = HashMap::new();
+        for (_, old, new) in moved.iter().filter(|m| within(&key(&m.1), &key(&was))) {
+            let rest: PathBuf = Path::new(old).components().skip(n).collect();
+            if Path::new(new).ends_with(&rest) {
+                let up = Path::new(new).components().count() - rest.components().count();
+                *to.entry(Path::new(new).components().take(up).collect()).or_default() += 1;
+            }
+        }
+        let Some((dir, _)) = to.into_iter().max_by_key(|t| t.1) else { continue };
+        let last = |p: &Path| scan::joined(&p.file_name().unwrap_or_default().to_string_lossy());
+        let name = if key(&files::dir_name(&f.name)) == key(&last(Path::new(&was))) { last(&dir) } else { f.name };
+        db.execute("update folder set path = ?, name = ? where id = ?", params![dir.to_string_lossy(), name, f.id])?;
+    }
+    Ok(())
 }
 
 /// Removes one file from the index. If an identical file remains, it takes over the choices.
@@ -573,6 +839,8 @@ pub fn remove(db: &Connection, id: i64) -> Sql<()> {
     }
     db.execute("update file set mate = null where mate = ?", [id])?;
     db.execute("delete from member where file = ?", [id])?;
+    db.execute("delete from placed where file = ?", [id])?;
+    db.execute("delete from via where file = ?", [id])?;
     db.execute("delete from file where id = ?", [id])?;
     Ok(())
 }
@@ -605,7 +873,7 @@ pub fn disconnect(db: &mut Connection, source: i64) -> Sql<()> {
 fn pair(db: &Connection, ids: &[i64]) -> Sql<()> {
     struct F { id: i64, path: String, dir: String, stem: String, ext: String, kind: String, t: i64, mtime: i64, size: i64, exact: bool, w: i64, h: i64 }
     let mut l = Vec::new();
-    let mut q = db.prepare("select path, kind, t, mtime, size, exact, w, h from file where id = ? and kind in ('photo', 'video')")?;
+    let mut q = db.prepare("select path, kind, t, mtime, size, exact, w, h from file where id = ? and kind in ('photo', 'video') and path not like 'photos|%'")?; // A photo library keeps companions and bursts together itself
     for id in ids {
         let row = q.query_row([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?))).optional()?;
         let Some((path, kind, t, mtime, size, exact, w, h)) = row else { continue };
@@ -692,10 +960,10 @@ pub fn alike(keep: &Keep, again: bool) -> Result<Vec<Vec<i64>>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     let mut todo = 0;
     for s in runs.iter().flatten().filter(|s| s.look.is_none()) {
-        let (tx, cache, id, mtime, path) = (tx.clone(), keep.cache.clone(), s.id, s.mtime, s.path.clone());
+        let (tx, cache, id, mtime, path, size) = (tx.clone(), keep.cache.clone(), s.id, s.mtime, s.path.clone(), s.size);
         todo += 1;
         keep.pool.run(move || {
-            let _ = tx.send((id, pics::small(&cache, id, mtime, &path, false).ok().and_then(|b| pics::gist(&b))));
+            let _ = tx.send((id, pics::glance(&cache, id, mtime, &path, false, size).map(|i| pics::gist(&i.0))));
         });
     }
     drop(tx);
@@ -727,7 +995,7 @@ pub fn alike(keep: &Keep, again: bool) -> Result<Vec<Vec<i64>>, String> {
 fn twins(keep: &Keep, stop: &(dyn Fn() -> bool + Sync), tell: &(dyn Fn(usize, usize, f64) + Sync)) -> Sql<()> {
     let todo: Vec<(i64, String, i64)> = {
         let db = keep.db.lock().unwrap();
-        db.prepare("select id, path, size from file where hash is null and cloud = 0 and lost = 0 and hide = 0 and mate is null and part is null and size in (select size from file where cloud = 0 and lost = 0 and hide = 0 and mate is null and part is null group by size having count(*) > 1)")?
+        db.prepare("select id, path, size from file where hash is null and cloud = 0 and lost = 0 and hide = 0 and mate is null and part is null and path not like 'photos|%' and size in (select size from file where cloud = 0 and lost = 0 and hide = 0 and mate is null and part is null group by size having count(*) > 1)")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Sql<_>>()?
     };
     let (whole, read, n) = (todo.iter().map(|f| f.2).sum::<i64>().max(1), AtomicUsize::new(0), AtomicUsize::new(0));

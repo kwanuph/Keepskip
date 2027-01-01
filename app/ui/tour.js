@@ -6,9 +6,9 @@ const TOUR = live(() => [
   { k: 'hold', at: 'hold', side: 'top right', t: tr('Keep'), say: tr('For files you can’t decide on yet. They wait on the left and come back after the rest are sorted.'), hint: tr('Drag the picture left, or press Keep'), key: 'hold' },
   { k: 'unhold', at: 'kept', side: 'right', t: tr('Kept files'), say: tr('You can also bring a kept file back right away.'), hint: tr('Click the file on the left') },
   { k: 'later', at: 'later', side: 'top left', t: tr('Skip'), say: tr('Moves on to the next file without deciding. Skipped files go to the end.'), hint: tr('Drag the picture right, or press Skip'), key: 'later' },
-  { k: 'put', at: 'folder', side: 'top right', t: tr('Add to folder'), say: tr('Sorted files are collected in the folders at the bottom.'), hint: tr('Drag the picture onto a folder, or click the folder') },
+  { k: 'put', at: 'folder', side: 'top right', t: tr('Add to folder'), say: tr('The file moves into the folder you choose at the bottom.'), hint: tr('Drag the picture onto a folder, or click the folder') },
   { k: 'undo', at: 'undo', side: 'bottom left', t: tr('Undo'), say: tr('Takes back what you just did. Press it again to go back further.'), hint: tr('Press Undo'), key: 'undo' },
-  { k: 'next', at: 'fresh', side: 'top left', t: tr('New folder'), say: () => (S.real.size ? tr('Folders you make here are created in {0} when you move files.', B.root) : WIN ? tr('Folders you make here are only in Keepskip. To create them in File Explorer too, turn on moving files in Settings.') : tr('Folders you make here are only in Keepskip. To create them in Finder too, turn on moving files in Settings.')), ok: tr('Next') },
+  { k: 'next', at: 'fresh', side: 'top left', t: tr('New folder'), say: () => (!PC() ? tr('Makes a new folder and puts the file in it.') : WIN ? tr('Makes a new folder on this PC and moves the file into it. You can choose where to put the folder.') : tr('Makes a new folder on this Mac and moves the file into it. You can choose where to put the folder.')), ok: tr('Next') },
   { k: 'trash', at: 'trash', side: 'top right', t: tr('Delete'), say: tr('The file isn’t deleted yet. It’s collected in files to delete.'), hint: tr('Drag the picture onto Delete, or press Delete'), key: 'trash' },
   { k: 'stop', at: 'stop', side: 'bottom right', t: tr('Home'), say: tr('The files you chose to delete are waiting on the home screen.'), hint: tr('Press Home') },
   { k: 'bin', at: 'bin', side: 'top', t: tr('To delete|Files to delete'), say: tr('Look over the files here once more before you delete them.'), hint: tr('Open the files to delete') },
@@ -24,13 +24,13 @@ const hint1 = () => (S.tour && !S.tour.busy && (still || sway() > .5) && PULLS[s
 /* ---------- Example files ---------- */
 const DEMO = { '-9011': 'sea', '-9012': 'hill', '-9013': 'dune', '-9014': 'night', '-9021': 'hill', '-9022': 'dune' }; // The images are in load. fetchIm reads them by number. Recent files count down from -1, so these start far below.
 function demoIn() { // Puts the user's files and folders away and lays out the examples
-  flush(); S.demo = { items: items.splice(0), groups: groups.splice(0), past: S.past, src: S.src, mode: S.mode }; S.demo.groups.forEach(g => g.el.remove()); Object.assign(S, { past: [], src: null, mode: 'one' });
+  flush(); S.mixed = null; S.demo = { items: items.splice(0), groups: groups.splice(0), past: S.past, src: S.src, mode: S.mode }; S.demo.groups.forEach(g => g.el.remove()); Object.assign(S, { past: [], src: null, mode: 'one' });
   const s = srcs[0]?.id ?? 0, t = nowLocal(), folder = (id, name) => { const g = mark({ id, name, m: [], n: 0 }); groups.push(g); byId[id] = g; }, file = (id, k, n, day, o = {}) => { const p = Object.assign(make({ id, k, t: t - day * DAY, x: true, z: o.z || 2.4e6, w: 1520, h: 1060, sp: [{ s, d: '', n, f: id }], ...o }), { demo: true, g: o.g || null, seq: o.g ? 1 : 0 }); items.push(p); byItem.set(id, p); };
   folder(-101, tr('Trips')); folder(-102, tr('Note|Notes')); file(-9011, 'photo', 'sea.jpg', 1); file(-9012, 'photo', 'hill.jpg', 2); file(-9015, 'memo', '', 3, { b: tr('Groceries\nMilk\nEggs\nBread\nApples'), z: 40 }); file(-9013, 'photo', 'dune.jpg', 4); file(-9014, 'photo', 'night.jpg', 5);
   file(-9021, 'photo', 'hill 2.jpg', 30, { g: -101 }); file(-9022, 'photo', 'dune 2.jpg', 31, { g: -101 }); file(-9023, 'memo', '', 32, { b: tr('Packing list\nCharger\nUmbrella\nSunscreen'), z: 40, g: -102 });
 }
 function demoOut() { // Brings everything back as it was
-  const o = S.demo; S.demo = null; items.splice(0, items.length, ...o.items).forEach(p => { byItem.delete(p.id); touched.delete(p); }); groups.splice(0, groups.length, ...o.groups).forEach(g => { g.el.remove(); delete byId[g.id]; });
+  const o = S.demo; S.demo = null; S.mixed = null; items.splice(0, items.length, ...o.items).forEach(p => { byItem.delete(p.id); touched.delete(p); }); groups.splice(0, groups.length, ...o.groups).forEach(g => { g.el.remove(); delete byId[g.id]; });
   groups.forEach(g => { tags.append(g.el); g.geo = g.gf = g.in = null; g.la = 0; }); Object.assign(S, { past: o.past, src: o.src, mode: o.mode }); if (o.raw) take(o.raw);
 }
 
