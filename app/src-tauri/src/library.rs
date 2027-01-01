@@ -16,7 +16,7 @@ use objc2_photos::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Mutex, mpsc};
+use std::sync::{Mutex, Once, mpsc};
 use std::time::Duration;
 
 fn status() -> PHAuthorizationStatus {
@@ -50,7 +50,23 @@ fn ask() -> bool {
     rx.recv().is_ok_and(fine)
 }
 
+/// Goes through everything once on one thread before several use the library together. iOS can hang if they all open it at the same time.
+fn open() {
+    static OPEN: Once = Once::new();
+    if OPEN.is_completed() || !allowed() {
+        return;
+    }
+    OPEN.call_once(|| autoreleasepool(|_| unsafe {
+        let one = PHFetchOptions::new();
+        one.setFetchLimit(1);
+        let Some(a) = PHAsset::fetchAssetsWithOptions(Some(&one)).firstObject() else { return };
+        let _ = PHAsset::fetchAssetsWithLocalIdentifiers_options(&NSArray::from_retained_slice(&[a.localIdentifier()]), None).firstObject();
+        PHAssetResource::assetResourcesForAsset(&a).count();
+    }));
+}
+
 fn assets<'a>(ids: impl IntoIterator<Item = &'a str>) -> Retained<PHFetchResult<PHAsset>> {
+    open();
     let ids: Vec<_> = ids.into_iter().map(NSString::from_str).collect();
     unsafe { PHAsset::fetchAssetsWithLocalIdentifiers_options(&NSArray::from_retained_slice(&ids), None) }
 }
@@ -81,6 +97,7 @@ pub fn list(want: &dyn Fn(&str) -> bool, go: &mut dyn FnMut(usize, f64) -> bool)
     if !ask() {
         return Err("denied");
     }
+    open();
     let all = unsafe {
         let with = PHFetchOptions::new();
         with.setIncludeAssetSourceTypes(PHAssetSourceType::TypeUserLibrary);
@@ -243,6 +260,7 @@ fn collections(ids: &[String]) -> Retained<PHFetchResult<PHAssetCollection>> {
 
 /// The albums photos can be added to: the user's own and the ones other apps made
 pub fn albums() -> Vec<Album> {
+    open();
     let all = unsafe { PHAssetCollection::fetchAssetCollectionsWithType_subtype_options(PHAssetCollectionType::Album, PHAssetCollectionSubtype::AlbumRegular, None) };
     let one = |i| unsafe {
         let a = all.objectAtIndex(i);

@@ -33,10 +33,10 @@ jobs:
   simulator:
     runs-on: macos-26
     timeout-minutes: 60
-    strategy: # Only while looking for the cause of missed taps: a second simulator traces the touches
+    strategy: # Only while looking for the cause of loading that stops at 0. all: with the fix, one: the photos are read one by one as well, touches: without the fix, with the touches written on the screen
       fail-fast: false
       matrix:
-        part: [all, touches]
+        part: [all, one, touches]
     defaults:
       run:
         working-directory: app
@@ -55,7 +55,11 @@ jobs:
           plutil -p src-tauri/gen/apple/*_iOS/Info.plist
       - name: Build the app
         run: |
-          [ ${{ matrix.part }} = all ] || cat ../.github/ios/trace.js >> ui/input.js
+          case ${{ matrix.part }} in
+            one) sed -i '' 's/let metas: Vec<Meta> = new.par_iter()/let metas: Vec<Meta> = new.iter()/' src-tauri/src/store.rs ;;
+            touches) cat ../.github/ios/trace.js >> ui/input.js; sed -i '' 's/^    open();$//' src-tauri/src/library.rs ;;
+          esac
+          git diff --stat
           npx tauri ios build --debug --target aarch64-sim --ci
       - name: Start a simulator with sample photos
         run: |
@@ -75,10 +79,11 @@ jobs:
         id: touch
         run: |
           cp -R ../.github/ios "$RUNNER_TEMP/check"; cd "$RUNNER_TEMP/check"; xcodegen generate
-          TEST_RUNNER_OUT="$LOOK" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" ${{ matrix.part == 'all' && '-skip-testing' || '-only-testing' }}:Check/Check/test0Touches -resultBundlePath "$LOOK/result.xcresult" 2>&1 | tee "$LOOK/test.log" | grep -vE '^ *(cd|export|builtin-|/Applications/Xcode)' | tail -120
-          exit "${PIPESTATUS[0]}"
+          (while sleep 30; do p=$(pgrep -x Keepskip | head -1); [ -z "$p" ] || sudo sample "$p" 1 -mayDie -file "$LOOK/stack_$(date +%H%M%S).txt" >/dev/null 2>&1; done) & w=$! # What every thread is doing, in case the app hangs
+          TEST_RUNNER_OUT="$LOOK" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" ${{ matrix.part == 'touches' && '-only-testing' || '-skip-testing' }}:Check/Check/test0Touches -resultBundlePath "$LOOK/result.xcresult" 2>&1 | tee "$LOOK/test.log" | grep -vE '^ *(cd|export|builtin-|/Applications/Xcode)' | tail -120
+          r="${PIPESTATUS[0]}"; kill $w || true; sudo chown -R "$USER" "$LOOK"; exit "$r"
       - name: Compare the records with the photo library
-        if: ${{ !cancelled() && steps.touch.outcome != 'skipped' && matrix.part == 'all' }}
+        if: ${{ !cancelled() && steps.touch.outcome != 'skipped' && matrix.part != 'touches' }}
         run: |
           data="$(xcrun simctl get_app_container "$PHONE" co.antimeridian.keepskip data)"; db=$(find "$data" -name 'keepskip.db'); lib="$HOME/Library/Developer/CoreSimulator/Devices/$PHONE/data/Media/PhotoData/Photos.sqlite"
           sqlite3 "$db" '.schema' > "$LOOK/schema.txt"
