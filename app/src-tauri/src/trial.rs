@@ -38,7 +38,9 @@ impl Bench {
         db.last_insert_rowid()
     }
     fn read(&self, source: i64) -> usize {
-        store::read(&self.keep, source, false, &|_, _, _, _| {}).unwrap().fresh
+        let n = store::read(&self.keep, source, false, &|_, _, _, _| {}).unwrap().fresh;
+        store::names(&self.keep, &|_| {}).unwrap();
+        n
     }
     fn items(&self) -> Vec<serde_json::Value> {
         serde_json::from_str(&store::items(&self.keep.db.lock().unwrap()).unwrap()).unwrap()
@@ -197,7 +199,12 @@ fn photo_library() {
     let photo = |n: u32, kind| (format!("{n:04}A-77/L0/001"), kind, 1_750_000_000_000 + n as i64 * 100); // Taken a moment apart, all of the same size
     *PHOTOS.lock().unwrap() = vec![photo(1, "photo"), photo(2, "photo"), photo(3, "photo"), photo(4, "photo"), photo(5, "shot"), photo(6, "video")];
     let s = b.connect(Path::new(pics::LIBRARY));
-    assert_eq!(b.read(s), 5); // Videos weren't chosen
+    assert_eq!(store::read(&b.keep, s, false, &|_, _, _, _| {}).unwrap().fresh, 5); // Videos weren't chosen
+    assert_eq!(b.items()[0]["sp"][0]["n"], ""); // Names come later, and a photo that's read again keeps its name
+    b.read(s);
+    PHOTOS.lock().unwrap()[0].2 += 1;
+    store::read(&b.keep, s, false, &|_, _, _, _| {}).unwrap();
+    assert_eq!(b.items()[0]["sp"][0]["n"], "IMG_0001.HEIC");
     let set = |picks: &str| store::set(&b.keep.db.lock().unwrap(), "picks", picks).unwrap();
     set("photo shot video");
     assert_eq!(b.read(s), 1);
@@ -264,6 +271,7 @@ fn folders_are_albums() {
     let albums = || { let mut l: Vec<_> = ALBUMS.lock().unwrap().iter().map(|a| { let mut f: Vec<u32> = a.2.iter().map(|f| f[..4].parse().unwrap()).collect(); f.sort(); (a.1.clone(), f) }).collect(); l.sort(); l };
     let s = b.connect(Path::new(pics::LIBRARY));
     assert!(store::read(&b.keep, s, false, &|_, _, _, _| {}).unwrap().albums);
+    store::names(&b.keep, &|_| {}).unwrap();
     let folders = || store::folders(&b.keep.db.lock().unwrap()).unwrap();
     let file = |n: u32| b.id(&format!("IMG_{n:04}.HEIC"));
     // The names of the folders a photo is in. "-" for one the user chose to leave as it is.

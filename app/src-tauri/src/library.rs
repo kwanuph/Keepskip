@@ -16,7 +16,7 @@ use objc2_photos::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Mutex, Once, mpsc};
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 fn status() -> PHAuthorizationStatus {
@@ -50,23 +50,7 @@ fn ask() -> bool {
     rx.recv().is_ok_and(fine)
 }
 
-/// Goes through everything once on one thread before several use the library together. iOS can hang if they all open it at the same time.
-fn open() {
-    static OPEN: Once = Once::new();
-    if OPEN.is_completed() || !allowed() {
-        return;
-    }
-    OPEN.call_once(|| autoreleasepool(|_| unsafe {
-        let one = PHFetchOptions::new();
-        one.setFetchLimit(1);
-        let Some(a) = PHAsset::fetchAssetsWithOptions(Some(&one)).firstObject() else { return };
-        let _ = PHAsset::fetchAssetsWithLocalIdentifiers_options(&NSArray::from_retained_slice(&[a.localIdentifier()]), None).firstObject();
-        PHAssetResource::assetResourcesForAsset(&a).count();
-    }));
-}
-
 fn assets<'a>(ids: impl IntoIterator<Item = &'a str>) -> Retained<PHFetchResult<PHAsset>> {
-    open();
     let ids: Vec<_> = ids.into_iter().map(NSString::from_str).collect();
     unsafe { PHAsset::fetchAssetsWithLocalIdentifiers_options(&NSArray::from_retained_slice(&ids), None) }
 }
@@ -97,7 +81,6 @@ pub fn list(want: &dyn Fn(&str) -> bool, go: &mut dyn FnMut(usize, f64) -> bool)
     if !ask() {
         return Err("denied");
     }
-    open();
     let all = unsafe {
         let with = PHFetchOptions::new();
         with.setIncludeAssetSourceTypes(PHAssetSourceType::TypeUserLibrary);
@@ -119,11 +102,11 @@ pub fn list(want: &dyn Fn(&str) -> bool, go: &mut dyn FnMut(usize, f64) -> bool)
     Ok(out)
 }
 
+/// Everything about a photo but its name
 pub fn facts(id: &str) -> Meta {
     let read = || unsafe {
         let a = asset(id)?;
         let at = a.location().map(|l| l.coordinate());
-        let name = PHAssetResource::assetResourcesForAsset(&a).firstObject().map(|r| r.originalFilename().to_string());
         Some(Meta {
             t: scan::wall(millis(a.creationDate().or_else(|| a.modificationDate()))),
             exact: a.creationDate().is_some(),
@@ -132,11 +115,23 @@ pub fn facts(id: &str) -> Meta {
             lat: at.map(|c| c.latitude),
             lon: at.map(|c| c.longitude),
             secs: Some(a.duration()).filter(|s| *s > 0.),
-            title: name.map(|n| scan::joined(&n)),
             ..Default::default()
         })
     };
     autoreleasepool(|_| read()).unwrap_or(Meta { skip: true, ..Default::default() }) // Deleted while the library was being read
+}
+
+/// The name a photo's file had when it came into the library. iOS looks it up in another process, which sometimes never answers, so nothing may wait for this.
+pub fn name(id: &str) -> Option<String> {
+    autoreleasepool(|_| unsafe {
+        let all = PHAssetResource::assetResourcesForAsset(&*asset(id)?);
+        Some(all.firstObject().map_or(String::new(), |r| scan::joined(&r.originalFilename().to_string())))
+    })
+}
+
+/// Lets everything else on the phone go before what this thread does
+pub fn calm() {
+    unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0) };
 }
 
 /// A photo, or a frame from a video. Fetched from iCloud only if there's no copy on this device.
@@ -260,7 +255,6 @@ fn collections(ids: &[String]) -> Retained<PHFetchResult<PHAssetCollection>> {
 
 /// The albums photos can be added to: the user's own and the ones other apps made
 pub fn albums() -> Vec<Album> {
-    open();
     let all = unsafe { PHAssetCollection::fetchAssetCollectionsWithType_subtype_options(PHAssetCollectionType::Album, PHAssetCollectionSubtype::AlbumRegular, None) };
     let one = |i| unsafe {
         let a = all.objectAtIndex(i);

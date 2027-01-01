@@ -102,7 +102,7 @@ async function bring() { // Reads the chosen sources one by one
     if (!on()) return; if (raw) r.st = 'done'; await nap(Math.max(0, (still ? 0 : 420) - performance.now() + at)); if (!on()) return; if (raw) { take(raw); index(); relist(); S.seek.n = S.n; S.seek.all = 0; SCENE.say(nth / many); heapIn(); } draw();
   }
   for (const t0 = performance.now(); !still && on() && performance.now() - t0 < 1600 && !heapIn();) await nap(30);
-  if (!still) { await nap(1700 - performance.now() + t1); await SCENE.finish(600); } if (!on()) return; const [x, y0, y1] = S.pit.read; SCENE.sink(x / 2, mix(y0, y1, .5)); heapUp(); S.picks = picks; S.checked = Date.now(); if (S.open) mates();
+  if (!still) { await nap(1700 - performance.now() + t1); await SCENE.finish(600); } if (!on()) return; const [x, y0, y1] = S.pit.read; SCENE.sink(x / 2, mix(y0, y1, .5)); heapUp(); S.picks = picks; S.checked = Date.now(); if (IOS) fileNames(); if (S.open) mates();
 }
 Object.assign(act, {
   fnext() { if (!S.pk.size) return; preset(); if (IOS && !S.pk.has('memo')) return bring(); /* Photos are only in the library. Notes need a folder to be picked. */ change(() => { S.fs = 'where'; draw(); }, { dur: 640 }); }, fread() { quit1(); bring(); }, seek() { hunt(); },
@@ -119,7 +119,7 @@ Object.assign(act, {
 let checking = false, renewT = 0, checkT = 0; const calm = () => S.view === 'all' && !S.demo && !$('.sheet', stage) && !$('.toast', stage) && !dn && !touched.size;
 async function check(now1, say) { // Reads the sources again on launch and when the window comes back. say: gets the milliseconds left
   if (checking || !S.open || S.view === 'first') return 0; checking = true; S.checked = Date.now(); let n = 0; const was = JSON.stringify(sources); for (const s of [...sources]) { if (S.view === 'first') break; if (!s.online) continue; const left = reading(); await call('read', { source: s.id, quiet: true, tell: heard(m => { const t = left(m); say?.(t); }) }).then(r => { left.end(); n += r.fresh + r.gone + (r.albums ? 1 : 0); }).catch(e => { if (e === 'later') { clearTimeout(checkT); checkT = setTimeout(check, 8000); } }); /* Deleting and moving go first, so look again after they're done */ }
-  const L = await call('sources').catch(() => null); if (L && JSON.stringify(L) !== was) { setSources(L); n++; } checking = false; if (IOS) album(); if (n && now1 === true) await reload(); else if (n) { S.wait = true; renew(); } mates(); return n;
+  const L = await call('sources').catch(() => null); if (L && JSON.stringify(L) !== was) { setSources(L); n++; } checking = false; if (IOS) { album(); fileNames(); } if (n && now1 === true) await reload(); else if (n) { S.wait = true; renew(); } mates(); return n;
 }
 async function renew() { // Adds newly found files while the home screen is idle
   clearTimeout(renewT); if (!S.wait || S.view !== 'all') return; const again = () => { renewT = setTimeout(renew, 2500); }; if (!calm()) return again(); const v = S.ver, raw = await pull(); if (!calm() || S.ver !== v) return again(); S.wait = false; heapUp(760, raw);

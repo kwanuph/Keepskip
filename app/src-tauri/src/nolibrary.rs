@@ -56,10 +56,19 @@ pub fn there(_id: &str) -> bool {
 
 pub fn facts(_id: &str) -> Meta {
     #[cfg(test)]
-    return pretend::PHOTOS.lock().unwrap().iter().find(|p| p.0 == _id).map(|p| Meta { t: p.2, exact: true, w: 3024, h: 4032, title: Some(format!("IMG_{}.HEIC", &p.0[..4])), ..Default::default() }).unwrap_or(Meta { skip: true, ..Default::default() });
+    return pretend::PHOTOS.lock().unwrap().iter().find(|p| p.0 == _id).map(|p| Meta { t: p.2, exact: true, w: 3024, h: 4032, ..Default::default() }).unwrap_or(Meta { skip: true, ..Default::default() });
     #[cfg(not(test))]
     Meta { skip: true, ..Default::default() }
 }
+
+pub fn name(_id: &str) -> Option<String> {
+    #[cfg(test)]
+    return there(_id).then(|| format!("IMG_{}.HEIC", &_id[..4]));
+    #[cfg(not(test))]
+    None
+}
+
+pub fn calm() {}
 
 pub fn image(_id: &str, _size: u32) -> Result<RgbImage, Miss> {
     Err(Miss::Never)

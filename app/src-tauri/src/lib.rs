@@ -182,6 +182,22 @@ async fn album(app: AppHandle) -> Res<bool> {
     tauri::async_runtime::spawn_blocking(move || albums::push(&app.state::<Keep>()).map_err(String::from)).await.map_err(text)?
 }
 
+/// iPhone: reads the names of the photos that don't have one yet, and passes them on as they come
+#[tauri::command]
+fn names(app: AppHandle, tell: Channel<Vec<(i64, String, bool)>>) {
+    static ON: AtomicBool = AtomicBool::new(false);
+    if ON.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    std::thread::spawn(move || {
+        library::calm();
+        let _ = store::names(&app.state::<Keep>(), &|l| {
+            let _ = tell.send(l);
+        });
+        ON.store(false, Ordering::Relaxed);
+    });
+}
+
 /// iPhone: opens the Settings app, where the user can let Keepskip see more photos. Runs on the main thread, as it isn't marked.
 #[tauri::command]
 fn permit() {
@@ -1031,7 +1047,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![boot, items, folders, save, album, permit, pick, connect, disconnect, sources, aside, read, stop, delete, hide, pages, shape, #[cfg(desktop)] icon, look, unlook, glance, body, grep, open, reveal, visit, alike, mode, #[cfg(desktop)] zoom, usage, sweep, backup, restore, #[cfg(windows)] chrome, #[cfg(windows)] cover, #[cfg(windows)] spot, #[cfg(target_os = "macos")] words, halt, settle, found, rename, show, tiles, near])
+        .invoke_handler(tauri::generate_handler![boot, items, folders, save, album, names, permit, pick, connect, disconnect, sources, aside, read, stop, delete, hide, pages, shape, #[cfg(desktop)] icon, look, unlook, glance, body, grep, open, reveal, visit, alike, mode, #[cfg(desktop)] zoom, usage, sweep, backup, restore, #[cfg(windows)] chrome, #[cfg(windows)] cover, #[cfg(windows)] spot, #[cfg(target_os = "macos")] words, halt, settle, found, rename, show, tiles, near])
         .run(tauri::generate_context!())
         .expect("could not start the app");
 }

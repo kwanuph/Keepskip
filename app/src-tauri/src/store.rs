@@ -758,7 +758,7 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
             fresh += !icon as usize;
             let id: i64 = tx.query_row(
                 "insert into file (source, path, size, mtime, kind, t, exact, w, h, lat, lon, secs, body, cloud, edit, title, part, rule, hide) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                 on conflict (path) do update set source = excluded.source, size = excluded.size, mtime = excluded.mtime, kind = excluded.kind, t = excluded.t, exact = excluded.exact, w = excluded.w, h = excluded.h, lat = excluded.lat, lon = excluded.lon, secs = excluded.secs, body = excluded.body, cloud = excluded.cloud, edit = excluded.edit, title = excluded.title, part = excluded.part, rule = excluded.rule, hide = max(hide, excluded.hide), hash = null, lost = 0, twin = null returning id",
+                 on conflict (path) do update set source = excluded.source, size = excluded.size, mtime = excluded.mtime, kind = excluded.kind, t = excluded.t, exact = excluded.exact, w = excluded.w, h = excluded.h, lat = excluded.lat, lon = excluded.lon, secs = excluded.secs, body = excluded.body, cloud = excluded.cloud, edit = excluded.edit, title = coalesce(excluded.title, iif(excluded.path like 'photos|%', title, null)), part = excluded.part, rule = excluded.rule, hide = max(hide, excluded.hide), hash = null, lost = 0, twin = null returning id",
                 params![source, f.path, f.size, f.mtime, f.kind, m.t, m.exact, m.w, m.h, m.lat, m.lon, m.secs, m.body, f.cloud, m.edit, m.title, f.note.as_ref().map(|n| &n.key), RULE, if icon { 2 } else { 0 }], |r| r.get(0))?;
             if !icon && !known.contains_key(&f.path) {
                 ids.push(id);
@@ -801,6 +801,25 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
         }
     }).map_err(fail)?;
     Ok(out)
+}
+
+/// Gives the photos read from the photo library their names, a few at a time. Each comes with whether it's the name of a screen recording.
+pub fn names(keep: &Keep, tell: &dyn Fn(Vec<(i64, String, bool)>)) -> Sql<()> {
+    let mut last = 0;
+    loop {
+        let todo: Vec<(i64, String)> = keep.db.lock().unwrap().prepare("select id, path from file where id > ? and title is null and path like 'photos|%' order by id limit 40")?.query_map([last], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?;
+        let Some(end) = todo.last() else { return Ok(()) };
+        last = end.0;
+        let named: Vec<_> = todo.into_iter().filter_map(|(id, path)| library::name(&pics::asset(Path::new(&path))?).map(|n| (id, n))).collect();
+        let mut db = keep.db.lock().unwrap();
+        let tx = db.transaction()?;
+        for (id, n) in &named {
+            tx.execute("update file set title = ? where id = ?", params![n, id])?;
+        }
+        tx.commit()?;
+        drop(db);
+        tell(named.into_iter().map(|(id, n)| { let r = scan::recorded(&n); (id, n, r) }).collect());
+    }
 }
 
 /// A folder that was renamed or moved outside Keepskip: its files turned up elsewhere with the same path inside it. `moved` holds each file's id, old path and new path.

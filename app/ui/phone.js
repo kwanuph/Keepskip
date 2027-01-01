@@ -69,6 +69,7 @@ function album(now1) {
   }, now1 === true ? 0 : 700);
 }
 if (IOS) document.addEventListener('visibilitychange', () => { if (document.hidden) flush().then(() => album(true)); });
+const fileNames = () => call('names', { tell: heard(L => { for (const [id, n, rec] of L) { const p = byItem.get(id); if (!p || !n) continue; p.sp[0].n = p.name = n; p.ext = extOf(p); if (rec && p.kind === 'video') p.label = tr('Screen recording'); } }) }).catch(() => {}); // iPhone: file names come after the photos, as iOS can take long to tell them
 function folded(L) { // Brings the folders here in line with the saved ones
   const on = new Set(L.map(f => f.id)); for (const g of groups.filter(g => saved.has(g.id) && !on.has(g.id))) { groups.splice(groups.indexOf(g), 1); delete byId[g.id]; saved.delete(g.id); g.el.remove(); }
   for (const { id, name } of L) { const g = byId[id]; if (g) { if (saved.has(id)) g.name = name; } else { byId[id] = mark({ id, name, m: [], n: 0 }); groups.push(byId[id]); saved.add(id); } } if (S.view === 'group' && !byId[S.g?.id]) S.view = 'all';

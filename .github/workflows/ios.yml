@@ -68,7 +68,7 @@ jobs:
           lib="$HOME/Library/Developer/CoreSimulator/Devices/$id/data/Media/PhotoData/Photos.sqlite"; have() { sqlite3 "$lib" "select count(*) from ZASSET where ZKIND = $1 and ZTRASHEDSTATE = 0"; }
           for n in 1 2 3; do xcrun simctl addmedia "$id" "$m/clip.mp4"; for w in $(seq 10); do sleep 2; [ "$(have 1)" -gt 0 ] && break 2; done; echo "The video isn't in the library yet (try $n)"; done
           echo "In the library: $(have 0) photos, $(have 1) videos"; [ "$(have 1)" -gt 0 ] || echo "::warning::The sample video isn't in the library, so the video test will fail"
-          a=$(find src-tauri/gen/apple/build ~/Library/Developer/Xcode/DerivedData -name 'Keepskip.app' -type d 2>/dev/null | head -1); echo "$a"; plutil -p "$a/Info.plist"; plutil -extract NSPhotoLibraryUsageDescription raw "$a/Info.plist"; xcrun simctl install "$id" "$a"; echo "BUILT=$a" >> "$GITHUB_ENV"
+          a=$(find src-tauri/gen/apple/build ~/Library/Developer/Xcode/DerivedData -name 'Keepskip.app' -type d 2>/dev/null | head -1); a=$(cd "$a" && pwd); echo "$a"; plutil -p "$a/Info.plist"; plutil -extract NSPhotoLibraryUsageDescription raw "$a/Info.plist"; xcrun simctl install "$id" "$a"; echo "BUILT=$a" >> "$GITHUB_ENV"
           # The first start can take longer than the test waits
           xcrun simctl launch "$id" co.antimeridian.keepskip; sleep 45; xcrun simctl io "$id" screenshot "$s/0_00_first.png"; xcrun simctl terminate "$id" co.antimeridian.keepskip || true
           echo "PHONE=$id" >> "$GITHUB_ENV"; echo "LOOK=$s" >> "$GITHUB_ENV"
@@ -77,18 +77,26 @@ jobs:
         timeout-minutes: 35
         run: |
           cp -R ../.github/ios "$RUNNER_TEMP/check"; cd "$RUNNER_TEMP/check"; xcodegen generate
-          # If the app stops while it reads the library, the test leaves a note and waits. Looking into the app stops it for a while, so this is only done then.
-          (while sleep 1; do [ -f "$LOOK/stuck" ] || continue; p=$(pgrep -x Keepskip | head -1); t=$(date +%H%M%S); for n in 1 2; do sudo sample "$p" 3 -file "$LOOK/stack_${t}_$n.txt" >/dev/null 2>&1 || true; done; perl -e 'alarm 120; exec @ARGV' sudo lldb --batch -p "$p" -o 'thread backtrace all' -o detach > "$LOOK/lldb_$t.txt" 2>&1 || true; rm -f "$LOOK/stuck"; done) & w=$!
+          app=co.antimeridian.keepskip
+          # The test leaves a note when the app stops while it reads the library, and after the photos are in. If a photo has no name by then, iOS hasn't answered.
+          # Looking into the app stops it for a while, so this is only done when something is wrong.
+          look() {
+            db=$(find "$(xcrun simctl get_app_container "$PHONE" $app data)" -name keepskip.db); n=$(sqlite3 "$db" 'select count(*) from file where title is null'); t=$(date +%H%M%S)
+            echo "$t $1: $n of $(sqlite3 "$db" 'select count(*) from file') files have no name" >> "$LOOK/names.txt"; [ "$1" = stuck ] || [ "$n" != 0 ] || return 0
+            xcrun simctl spawn "$PHONE" log show --last 4m --predicate 'process == "assetsd" or process == "tccd" or (process == "Keepskip" and subsystem beginswith "com.apple.photos")' --style compact 2>/dev/null | cut -c1-400 | tail -4000 > "$LOOK/photos_$t.log"
+            for p in $(pgrep -x Keepskip) $(pgrep -f 'RuntimeRoot.*(assetsd|photolibraryd|tccd)'); do w=$(basename "$(ps -o comm= -p "$p")"); sudo sample "$p" 2 -file "$LOOK/stack_${t}_${w}_$p.txt" >/dev/null 2>&1 || true; done
+          }
+          (while sleep 1; do for f in stuck named; do [ -f "$LOOK/$f" ] || continue; look $f || true; rm -f "$LOOK/$f"; done; done) & w=$!
           if [ ${{ matrix.part }} = busy ]; then for i in 1 2 3 4 5 6; do yes >/dev/null & done; fi
           run() { TEST_RUNNER_OUT="$1" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" "$2:Check/Check/test0Loading" -resultBundlePath "$1/result$3.xcresult" 2>&1 | tee "$1/test$3.log" | grep -vE '^ *(cd|export|builtin-|/Applications/Xcode)' | tail -60; return "${PIPESTATUS[0]}"; }
-          bad=0; app=co.antimeridian.keepskip
+          bad=0
           if [ ${{ matrix.part }} = all ]; then run "$LOOK" -skip-testing "" || bad=1; else
             for i in 1 2 3 4 5 6; do
               xcrun simctl terminate "$PHONE" $app 2>/dev/null || true; xcrun simctl uninstall "$PHONE" $app; xcrun simctl privacy "$PHONE" reset photos $app || true; xcrun simctl install "$PHONE" "$BUILT"
               run "$LOOK" -only-testing "$i" || bad=1; mkdir -p "$LOOK/$i"; mv "$LOOK"/0_*.png "$LOOK/$i" 2>/dev/null || true; grep -hE "^== |: error: " "$LOOK/test$i.log" || true
             done
           fi
-          kill $w || true; pkill -x yes || true; sudo chown -R "$USER" "$LOOK"; exit $bad
+          cat "$LOOK/names.txt" || true; kill $w || true; pkill -x yes || true; sudo chown -R "$USER" "$LOOK"; exit $bad
       - name: Compare the records with the photo library
         if: ${{ !cancelled() && steps.touch.outcome != 'skipped' && matrix.part == 'all' }}
         run: |

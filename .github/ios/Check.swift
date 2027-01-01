@@ -126,19 +126,29 @@ final class Check: XCTestCase {
         press(allow, "the photo permission")
         let from = Date()
         if !button("Start sorting").waitForExistence(timeout: 90) {
-            // ios.yml writes down what the app is doing while this file is there
-            let stuck = URL(fileURLWithPath: out).appendingPathComponent("stuck")
-            FileManager.default.createFile(atPath: stuck.path, contents: nil)
             shot("stuck")
-            for _ in 0..<300 where FileManager.default.fileExists(atPath: stuck.path) { sleep(1) }
+            note("stuck")
         }
         see(button("Start sorting"), "Start sorting", within: 5)
         print("== The library was read in \(Int(Date().timeIntervalSince(from))) seconds")
     }
 
-    /// Only this, for running it many times
+    /// Leaves a note for ios.yml and waits until it has looked at what the app is doing
+    func note(_ name: String) {
+        let file = URL(fileURLWithPath: out).appendingPathComponent(name)
+        FileManager.default.createFile(atPath: file.path, contents: nil)
+        for _ in 0..<300 where FileManager.default.fileExists(atPath: file.path) { sleep(1) }
+    }
+
+    /// Only this, for running it many times. The photos have to show even when iOS never tells their names.
     func test0Loading() {
         readLibrary()
+        press(button("Start sorting"), "Start sorting", until: exact("Keep"), "“Keep”")
+        sleep(8)
+        note("named")
+        swipe(0, -190)
+        sleep(2)
+        shot("sort")
     }
 
     func test1Sorting() {
