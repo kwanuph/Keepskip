@@ -84,6 +84,19 @@ final class Check: XCTestCase {
         XCTFail("Tapping \(what) doesn’t choose it. Its frame is \(e.frame)")
     }
 
+    /// Whether there's a photo at this place on the screen. What hasn't loaded is gray.
+    func colorful(_ at: CGRect) -> Bool {
+        let screen = XCUIScreen.main.screenshot().image, k = screen.scale
+        guard let part = screen.cgImage?.cropping(to: at.applying(CGAffineTransform(scaleX: k, y: k))) else { return false }
+        var dot = [UInt8](repeating: 0, count: 4)
+        dot.withUnsafeMutableBytes { bytes in
+            let to = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            to?.draw(part, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        print("== The color at \(at) is \(dot[0...2])")
+        return dot[0...2].max()! - dot[0...2].min()! > 40
+    }
+
     /// Swipes the photo the way a thumb does
     func swipe(_ dx: CGFloat, _ dy: CGFloat) {
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
@@ -100,53 +113,36 @@ final class Check: XCTestCase {
         see(exact(name), "“\(name)”")
     }
 
-    /// Only while looking for causes: taps while the computer is busy, and the small pictures in a sheet that stay gray
-    func test0Touches() {
-        continueAfterFailure = true
-        let heard = { (_ name: String, _ kind: String) in
-            self.shot(name)
-            print("== \(name): \(self.app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", kind)).firstMatch.label)")
-        }
-        let busy = URL(fileURLWithPath: out).appendingPathComponent("busy") // ios.yml keeps the computer busy while this file is there
-        FileManager.default.createFile(atPath: busy.path, contents: nil)
-        sleep(3)
+    /// Chooses what to sort and lets the app read the photo library
+    func readLibrary() {
         app.launch()
         see(button("Next"), "Next", within: 300)
-        let video = button("Videos")
-        for n in 1...8 {
-            let was = on(video)
-            press(video, "Videos")
-            sleep(6)
-            heard("tap\(n)", "TRACE")
-            print("== tap \(n): \(was) to \(on(video)), at \(video.frame)")
-        }
-        try? FileManager.default.removeItem(at: busy)
-        sleep(3)
-
-        let allow = button("Allow Full Access", "Allow Access to All", on: system)
-        press(button("Next"), "Next", until: allow, "the photo permission")
-        press(allow, "the photo permission")
-        see(button("Start sorting"), "Start sorting", within: 90)
-        press(button("Start sorting"), "Start sorting", until: exact("Keep"), "“Keep”")
-        swipe(0, 190)
-        press(button("All folders"), "All folders", until: button("New folder"), "New folder")
-        heard("sheet", "PICS")
-        sleep(8)
-        heard("sheet-later", "PICS")
-    }
-
-    func test1Sorting() {
-        app.launch()
-        see(button("Next"), "Next", within: 180)
         sleep(2)
         shot("start")
-        let videos = button("Videos")
-        turnOn(videos, "Videos")
+        turnOn(button("Videos"), "Videos")
         shot("chosen")
         let allow = button("Allow Full Access", "Allow Access to All", on: system)
         press(button("Next"), "Next", until: allow, "the photo permission")
         press(allow, "the photo permission")
-        see(button("Start sorting"), "Start sorting", within: 90)
+        let from = Date()
+        if !button("Start sorting").waitForExistence(timeout: 90) {
+            // ios.yml writes down what the app is doing while this file is there
+            let stuck = URL(fileURLWithPath: out).appendingPathComponent("stuck")
+            FileManager.default.createFile(atPath: stuck.path, contents: nil)
+            shot("stuck")
+            for _ in 0..<300 where FileManager.default.fileExists(atPath: stuck.path) { sleep(1) }
+        }
+        see(button("Start sorting"), "Start sorting", within: 5)
+        print("== The library was read in \(Int(Date().timeIntervalSince(from))) seconds")
+    }
+
+    /// Only this, for running it many times
+    func test0Loading() {
+        readLibrary()
+    }
+
+    func test1Sorting() {
+        readLibrary()
         sleep(2)
         shot("loaded")
         press(button("Start sorting"), "Start sorting", until: exact("Keep"), "“Keep”")
@@ -168,6 +164,7 @@ final class Check: XCTestCase {
         press(button("All folders"), "All folders", until: button("New folder"), "New folder")
         sleep(4)
         shot("folders")
+        XCTAssertTrue(colorful(CGRect(x: 70, y: 582, width: 36, height: 12)), "The folder shows its photo")
         let name = app.textFields.firstMatch
         press(button("New folder"), "New folder", until: name, "the field for the folder’s name")
         name.typeText("Trip")
