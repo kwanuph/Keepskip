@@ -127,6 +127,13 @@ final class Check: XCTestCase {
         see(exact(name), "“\(name)”")
     }
 
+    /// Types and waits until all of it has arrived. A busy simulator can be several letters behind.
+    func write(_ text: String, _ field: XCUIElement) {
+        field.typeText(text)
+        let all = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
+        XCTAssertEqual(XCTWaiter().wait(for: [all], timeout: 30), .completed, "Typed \(text), but the field has \(String(describing: field.value))")
+    }
+
     /// Chooses what to sort and lets the app read the photo library
     func readLibrary() {
         app.launch()
@@ -195,7 +202,7 @@ final class Check: XCTestCase {
         shot("folders")
         let name = app.textFields.firstMatch
         press(button("New folder"), "New folder", until: name, "the field for the folder’s name")
-        name.typeText("Trip")
+        write("Trip", name)
         shot("name")
         press(button("Create and add"), "Create and add")
         shot("trip")

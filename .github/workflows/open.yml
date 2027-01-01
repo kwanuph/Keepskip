@@ -1,0 +1,56 @@
+# For now only: looks for a hang in how the app reads the photo library, with the app that another run has built.
+name: open
+on:
+  push:
+    branches: [ios]
+    paths: ['.github/workflows/open.yml', '.github/ios/open/**']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: open-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  open:
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [one, two, three]
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+          path: ${{ runner.temp }}
+          run-id: 53130020106
+          github-token: ${{ github.token }}
+      - name: Start a new phone with sample photos
+        timeout-minutes: 15
+        run: |
+          s="$RUNNER_TEMP/look"; m="$RUNNER_TEMP/media"; mkdir -p "$s" "$m"; echo "LOOK=$s" >> "$GITHUB_ENV"
+          id=$(bash ../.github/ios/phone.sh Keepskip "$m"); echo "PHONE=$id" >> "$GITHUB_ENV"
+          i=0; for f in ui/load/*.webp ui/load/*.webp ui/load/*.webp; do i=$((i+1)); sips -s format jpeg -c $((690-i*40)) $((990-i*30)) "$f" --out "$m/IMG_10$i.jpg" >/dev/null; done
+          xcrun simctl addmedia "$id" "$m"/*; sleep 20; sqlite3 "$HOME/Library/Developer/CoreSimulator/Devices/$id/data/Media/PhotoData/Photos.sqlite" 'select count(*) from ZASSET'
+          tar -xzf "$RUNNER_TEMP/app.tgz" -C "$RUNNER_TEMP"; xcrun simctl install "$id" "$RUNNER_TEMP/Keepskip.app"
+          xcrun simctl launch "$id" co.antimeridian.keepskip; sleep 45; xcrun simctl terminate "$id" co.antimeridian.keepskip || true
+      - name: Open the app again and again
+        timeout-minutes: 25
+        run: |
+          cp -R ../.github/ios "$RUNNER_TEMP/check"; cd "$RUNNER_TEMP/check"; which xcodegen || brew install xcodegen; sed -i '' 's#\[Check.swift\]#[Check.swift, open/Open.swift]#' project.yml; grep sources project.yml; xcodegen generate
+          look() { # What the app and the photo library are doing
+            t=$(date +%H%M%S); for p in $(pgrep -x Keepskip) $(pgrep -x assetsd); do sudo sample "$p" 1 -file "$LOOK/stack_${t}_$(basename "$(ps -o comm= -p "$p")")_$p.txt" >/dev/null 2>&1 || true; done
+            xcrun simctl spawn "$PHONE" log show --last 2m --info --debug --predicate '(process == "Keepskip" or process == "assetsd") and (subsystem beginswith "com.apple.photos" or category == "connection")' --style compact 2>/dev/null | cut -c1-400 | tail -6000 > "$LOOK/photos_$t.log"
+          }
+          (while sleep 1; do [ ! -f "$LOOK/stuck" ] || { look || true; rm -f "$LOOK/stuck"; }; done) & w=$!
+          set +e; TEST_RUNNER_OUT="$LOOK" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" -only-testing:Check/Check/test1Sorting -only-testing:Check/Check/test5Open 2>&1 | tee "$LOOK/test.log" | grep -E '^== |error:|Test Case'; r=${PIPESTATUS[0]}; kill $w; exit $r
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: open-${{ matrix.part }}
+          path: ${{ runner.temp }}/look
+          retention-days: 3

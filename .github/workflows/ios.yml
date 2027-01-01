@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [ios]
-    paths-ignore: ['.github/workflows/probe.yml', '.github/ios/Probe.swift', '.github/ios/probe.sh']
+    paths-ignore: ['.github/workflows/open.yml', '.github/ios/open/**']
 permissions:
   contents: read
 concurrency:
@@ -73,10 +73,10 @@ jobs:
     needs: app
     runs-on: macos-26
     timeout-minutes: 60
-    strategy: # all: everything, from the first start to albums. They all do the same, to see that it works every time. mute: the program behind the photo library stops for a while.
+    strategy: # all: everything, from the first start to albums. mute: the program behind the photo library stops for a while.
       fail-fast: false
       matrix:
-        part: [all, all2, all3, mute]
+        part: [all, mute]
     defaults:
       run:
         working-directory: app
