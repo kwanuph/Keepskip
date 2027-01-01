@@ -3,7 +3,7 @@ name: probe
 on:
   push:
     branches: [ios]
-    paths: ['.github/workflows/probe.yml', '.github/ios/Probe.swift', '.github/ios/probe.sh']
+    paths: ['.github/workflows/probe.yml', '.github/ios/Probe.swift', '.github/ios/probe.sh', '.github/ios/phone.sh']
 concurrency:
   group: probe
   cancel-in-progress: true
@@ -13,10 +13,10 @@ jobs:
   probe:
     runs-on: macos-26
     timeout-minutes: 50
-    strategy: # asis: like ios.yml did at first. wait: two minutes between the first start and the photos. photos: no video. again: the phone starts again after the photos are in. once: everything is added with one command.
+    strategy: # asis: new phones as they come. empty: without the sample photos (see phone.sh)
       fail-fast: false
       matrix:
-        how: [asis, wait, photos, again, once]
+        how: [asis, empty, asis2, empty2, empty3]
     steps:
       - uses: actions/checkout@v4
       - name: Make the app and the sample files
