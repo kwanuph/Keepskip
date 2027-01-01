@@ -11,7 +11,16 @@ function snug() { // If a narrow window or a long language overflows, tighten th
   const f = $('.foot', ui), a = $('.acts', ui), b = $('.brand', ui), m = $('.tub.many', ui); if (m && m.scrollWidth > m.clientWidth + 1) m.classList.add('t1'); const w = $('.cw', ui), g = PH && $('.go2', ui); if (g) for (const c of ['bare', 'two']) if ([...g.children].some(tight)) g.classList.add(c); /* On a phone these buttons shrink instead of overflowing */ const k = PH && $('.low2', ui); if (k && [...k.children].some(tight)) k.classList.add('slim2'); if (f) for (const c of ['t1', 't2', 't3']) if ([f, w].some(e => e && e.scrollWidth > e.clientWidth + 1)) f.classList.add(c);
   if (a && b && b.getBoundingClientRect().right > a.getBoundingClientRect().left) b.classList.add('slim'); const n = $('.hd', ui); if (PH && a && n) n.style.maxWidth = $$(':scope > *', a).reduce((x, e) => Math.min(x, e.getBoundingClientRect().left), W) - n.getBoundingClientRect().left - 8 + 'px';
 }
+// A press only counts if its button is still there on release, and a redraw makes new buttons. So while one is held, redrawing the same screen waits for the release. iOS sends the click up to half a second after the finger lifts.
+let grip = null; const where3 = () => [S.view, S.fs, S.mode, S.p, S.i, S.g, S.many, S.burst, S.tour], letGo = () => { const g = grip; grip = null; if (!g) return; clearTimeout(g.t); g.due.forEach(fn => fn()); };
+function afterPress(fn) { // Whether fn has to wait. If the screen itself changed, the press was meant for the old one, so nothing waits.
+  if (!grip) return false; if (where3().some((x, i) => x !== grip.at[i])) { grip.due.delete(fn); letGo(); return false; } grip.due.add(fn); return true;
+}
+addEventListener('pointerdown', e => { if (!e.target.closest?.('button')) return; clearTimeout(grip?.t); grip = { at: where3(), due: grip?.due || new Set(), t: setTimeout(letGo, 4000) }; }, true);
+addEventListener('pointerup', e => { if (!grip) return; clearTimeout(grip.t); grip.t = setTimeout(letGo, e.pointerType === 'mouse' ? 60 : 1000); }, true); addEventListener('pointercancel', letGo, true);
+addEventListener('click', () => { const g = grip; grip = null; if (g) { clearTimeout(g.t); if (g.due.size) setTimeout(() => g.due.forEach(fn => fn())); } }, true); // The button does its work first
 function draw() {
+  if (afterPress(draw)) return;
   const v = S.view, ks = $('.kinds > div', ui)?.scrollLeft || 0, p = v === 'sort' ? S.p : v === 'one' ? S.list[S.i] : null, n = v === 'sort' ? S.q.reduce((a, p) => a + !p.skip, 0) : S.n; noMenu(); if (S.many && (!spread() || v === 'one')) { S.many = false; if (v !== 'sort') S.sel = new Set(); } stage.dataset.view = v; let h = ''; const count = reel(n, num); untip();
   if (v === 'first') h = opening(count);
   else if (v === 'all' || v === 'src') {

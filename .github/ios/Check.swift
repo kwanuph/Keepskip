@@ -48,17 +48,10 @@ final class Check: XCTestCase {
         sleep(2)
     }
 
-    /// The simulator can be so busy that a tap gets lost, so this taps again if nothing came of it for a while. The log tells when that was needed.
+    /// Taps this and waits for what comes of it. It taps only once, because a tap that gets lost is a bug in the app.
     func press(_ e: XCUIElement, _ what: String, within: TimeInterval = 20, until next: XCUIElement, _ name: String) {
         press(e, what, within: within)
-        for _ in 0..<2 {
-            if next.waitForExistence(timeout: 30) { return }
-            if e.exists {
-                print("== Tapping \(what) again")
-                press(e, what)
-            }
-        }
-        see(next, name)
+        see(next, name, within: 60)
     }
 
     /// The value can come as text or as a number
@@ -68,20 +61,10 @@ final class Check: XCTestCase {
 
     /// Taps a switch and waits for the page to turn it on
     func turnOn(_ e: XCUIElement, _ what: String) {
-        for n in 1...3 {
-            press(e, what)
-            let t = Date()
-            while Date().timeIntervalSince(t) < 20 {
-                if on(e) {
-                    print("== \(what) went on after tap \(n), in \(Int(Date().timeIntervalSince(t)) + 2) seconds, at \(e.frame)")
-                    return
-                }
-                usleep(500_000)
-            }
-            print("== \(what) stayed off after tap \(n), at \(e.frame)")
-            shot("off\(n)")
-        }
-        XCTFail("Tapping \(what) doesn’t choose it. Its frame is \(e.frame)")
+        press(e, what)
+        let from = Date()
+        while !on(e), Date().timeIntervalSince(from) < 30 { usleep(500_000) }
+        XCTAssertTrue(on(e), "Tapping \(what) doesn’t choose it. Its frame is \(e.frame)")
     }
 
     /// The average color at this place on the screen: red, green and blue, from 0 to 255
@@ -218,12 +201,13 @@ final class Check: XCTestCase {
         shot("video")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).tap()
         see(exact("Pause"), "Pause, so the video is playing")
-        var c = color(CGRect(x: 150, y: 330, width: 100, height: 80)) // Black until the video is there
-        for _ in 0..<20 where c.max()! < 60 {
-            sleep(1)
-            c = color(CGRect(x: 150, y: 330, width: 100, height: 80))
-        }
+        // The photo library sends the video's small picture first. Once the video plays, the time goes on.
+        let time = app.sliders["Playback position"], from = Date()
+        while !time.exists || ["", "0:00"].contains("\(time.value ?? "")"), Date().timeIntervalSince(from) < 90 { sleep(1) }
+        let c = color(CGRect(x: 150, y: 330, width: 100, height: 80))
+        print("== The video is at \(time.exists ? "\(time.value ?? "")" : "an unknown time") after \(Int(Date().timeIntervalSince(from))) seconds, and looks \(c)")
         shot("playing")
+        XCTAssertFalse(!time.exists || ["", "0:00"].contains("\(time.value ?? "")"), "The video plays")
         XCTAssertGreaterThanOrEqual(c.max()!, 60, "The video shows")
         press(exact("Back"), "Back")
         press(button("Home"), "Home")

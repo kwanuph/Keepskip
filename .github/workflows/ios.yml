@@ -89,6 +89,7 @@ jobs:
         timeout-minutes: 20
         run: |
           s="$RUNNER_TEMP/look"; m="$RUNNER_TEMP/media"; mkdir -p "$s" "$m"; echo "LOOK=$s" >> "$GITHUB_ENV"
+          sudo mdutil -a -i off >/dev/null || true # Nobody searches this Mac
           id=$(bash ../.github/ios/phone.sh Keepskip "$m"); echo "PHONE=$id" >> "$GITHUB_ENV"
           i=0; for f in ui/load/*.webp ui/load/*.webp ui/load/*.webp; do i=$((i+1)); sips -s format jpeg -c $((690-i*40)) $((990-i*30)) "$f" --out "$m/IMG_10$i.jpg" >/dev/null; done
           bash ../.github/ios/clip.sh "$id" "$m/clip.mp4"; ls -l "$m"
@@ -103,7 +104,7 @@ jobs:
         id: touch
         timeout-minutes: 30
         run: |
-          cp -R ../.github/ios "$RUNNER_TEMP/check"; cd "$RUNNER_TEMP/check"; which xcodegen || brew install xcodegen; xcodegen generate
+          cp -R ../.github/ios "$RUNNER_TEMP/check"; cd "$RUNNER_TEMP/check"; which xcodegen || brew install xcodegen; xcodegen generate; grep -o 'preferredScreenCaptureFormat = "[a-z]*"' Check.xcodeproj/xcshareddata/xcschemes/Check.xcscheme || true
           run() { TEST_RUNNER_OUT="$LOOK" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" "$1" -resultBundlePath "$LOOK/result$2.xcresult" 2>&1 | tee "$LOOK/test$2.log" | grep -vE '^ *(cd|export|builtin-|/Applications/Xcode)' | tail -60; return "${PIPESTATUS[0]}"; }
           if [ ${{ matrix.part }} != mute ]; then run -skip-testing:Check/Check/test0Mute ""; exit; fi
           # The test leaves a note when the program behind the photo library (assetsd) has to stop and when it has to come back. The first time it goes on, and the second time it starts again.
@@ -143,6 +144,8 @@ jobs:
       - name: Keep the logs
         if: always()
         run: |
+          # What playing the video needed, apart from the rest
+          xcrun simctl spawn "$PHONE" log show --last 20m --predicate '(process == "Keepskip" or process beginswith "com.apple.WebKit") and (category == "Media" or subsystem beginswith "com.apple.photos")' --style compact 2>/dev/null | cut -c1-300 | tail -6000 > "$LOOK/media.log" || true
           xcrun simctl spawn "$PHONE" log show --last 12m --predicate 'process == "Keepskip" and not subsystem beginswith "com.apple.dt" and not subsystem beginswith "com.apple.Accessibility"' --style compact 2>/dev/null | grep -E '^[0-9]{4}-' | cut -c1-400 | tail -3000 > "$LOOK/app.log" || true
           xcrun simctl spawn "$PHONE" log show --last 20m --predicate 'process == "assetsd"' --style compact 2>/dev/null | grep -vE 'tcc_send|TCCDEvent|xpc:connection' | cut -c1-300 | tail -3000 > "$LOOK/library.log" || true
           db=$(find "$(xcrun simctl get_app_container "$PHONE" co.antimeridian.keepskip data)" -name 'keepskip.db'); { sqlite3 "$db" "select key, value from setting where key in ('picks', 'shown', 'term')"; sqlite3 "$db" 'select kind, hide, lost, count(*), max(secs) from file group by 1, 2, 3'; sqlite3 "$HOME/Library/Developer/CoreSimulator/Devices/$PHONE/data/Media/PhotoData/Photos.sqlite" 'select ZKIND, ZTRASHEDSTATE, count(*) from ZASSET group by 1, 2'; } 2>&1 | tee "$LOOK/records.txt" || true

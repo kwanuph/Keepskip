@@ -182,7 +182,7 @@ em i, .cnt em i, .left1 em i { font-style: normal; margin: 0; display: inline-bl
 .tag.nm { text-align: center; line-height: 24px; } .tag.nm b { display: block; font-size: 19px; line-height: 26px; font-weight: var(--w); letter-spacing: -.02em; max-width: none; overflow: hidden; text-overflow: ellipsis; }
 .tag.nm i { display: block; margin: 0; font-size: 16px; line-height: 23px; font-weight: var(--w); color: var(--mid); font-variant-numeric: tabular-nums; } .tag.nm.sm b { font-size: 17px; }
 .tag { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 17px; line-height: 23px; font-weight: var(--w); opacity: 0; visibility: hidden; }
-.tag b { font-weight: inherit; } .tag i { font-style: normal; font-weight: 400; } .tag :is(b, i, em) { position: relative; } /* macOS 26 skips drawing them otherwise */
+.tag b { font-weight: inherit; } .tag i { font-style: normal; font-weight: 400; } .tag :is(b, i, em) { position: relative; } /* macOS 26 skips drawing them otherwise */ .tag > * { pointer-events: none; } /* The text inside changes on its own, and a press on text that's gone is lost */
 .tag.bx { overflow: hidden; border-radius: 26px; padding: 0 20px 13px; text-align: left; display: flex; flex-direction: column; justify-content: flex-end; }
 
 .tag.bx b { font-size: 18px; line-height: 24px; letter-spacing: -.025em; overflow: hidden; text-overflow: ellipsis; }

@@ -116,7 +116,7 @@ Object.assign(act, {
 });
 
 /* ---------- New and missing files ---------- */
-let checking = false, renewT = 0, checkT = 0; const calm = () => S.view === 'all' && !S.demo && !$('.sheet', stage) && !$('.toast', stage) && !dn && !touched.size;
+let checking = false, renewT = 0, checkT = 0; const calm = () => S.view === 'all' && !S.demo && !$('.sheet', stage) && !$('.toast', stage) && !dn && !grip && !touched.size;
 async function check(now1, say) { // Reads the sources again on launch and when the window comes back. say: gets the milliseconds left
   if (checking || !S.open || S.view === 'first') return 0; checking = true; S.checked = Date.now(); let n = 0; const was = JSON.stringify(sources); for (const s of [...sources]) { if (S.view === 'first') break; if (!s.online) continue; const left = reading(); await call('read', { source: s.id, quiet: true, tell: heard(m => { const t = left(m); say?.(t); }) }).then(r => { left.end(); n += r.fresh + r.gone + (r.albums ? 1 : 0); }).catch(e => { if (e === 'later') { clearTimeout(checkT); checkT = setTimeout(check, 8000); } }); /* Deleting and moving go first, so look again after they're done */ }
   const L = await call('sources').catch(() => null); if (L && JSON.stringify(L) !== was) { setSources(L); n++; } checking = false; if (IOS) { album(); fileNames(); } if (n && now1 === true) await reload(); else if (n) { S.wait = true; renew(); } mates(); return n;

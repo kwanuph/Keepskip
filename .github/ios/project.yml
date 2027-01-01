@@ -19,3 +19,5 @@ schemes:
         Check: [test]
     test:
       targets: [Check]
+      captureScreenshotsAutomatically: false # Without this Xcode records the screen all the time, which takes a good part of a free Mac
+      preferredScreenCaptureFormat: screenshots
