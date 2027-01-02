@@ -174,7 +174,7 @@ em i, .cnt em i, .left1 em i { font-style: normal; margin: 0; display: inline-bl
 .low .foot { bottom: 22px; min-height: 60px; } .low .foot > .btn, .low .go2 > .btn { height: 56px; font-size: 18px; padding: 0 26px; } .low .foot .cnt b { font-size: 52px; }
 
 .stage.wait :is(#ui, #tags) { visibility: hidden; }
-.stage.born #ui > *, .stage.born .foot > * { animation: up .45s .32s var(--out) backwards; } .stage.born .foot { animation: none; } .stage.born .foot > :nth-child(2) { animation-delay: .38s; } .stage.born .foot > :nth-child(3) { animation-delay: .44s; }
+.stage.born #ui > :not(.foot), .stage.born .foot > * { animation: up .45s .32s var(--out) backwards; } /* The bottom row's parts move on their own. Moving the row too would carry a button further than half its height, so a press on where it first was would miss it */ .stage.born .foot > :nth-child(2) { animation-delay: .38s; } .stage.born .foot > :nth-child(3) { animation-delay: .44s; }
 .stage.born #tags { animation: fade .35s .5s backwards; }
 .stage.born .brand { animation: logo .46s .42s var(--pop) backwards; } @keyframes logo { from { opacity: 0; scale: .7; } }
 

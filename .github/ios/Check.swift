@@ -270,20 +270,36 @@ final class Check: XCTestCase {
         shot("auto-again")
     }
 
-    /// Right after it starts, the app is at its busiest: photos arrive, folder names fade in, and new photos are looked for. Every tap has to count, at any moment of that.
+    /// Right after it starts, the app is at its busiest: photos arrive, folder names fade in, and new photos are looked for. Every tap has to count, at any moment of that, also on the buttons at the bottom, which slide up as the app opens.
     func test5Taps() {
-        let settings = button("Settings"), close = button("Close")
-        var lost: [Int] = []
-        for n in 0..<8 {
+        let settings = button("Settings"), close = button("Close"), low = button("To delete", "Continue sorting", "Start sorting")
+        var lost: [String] = [], all = 0
+        func tap(_ e: XCUIElement, _ what: String, after: UInt32, _ worked: () -> Bool) {
             app.launch()
-            see(settings, "Settings", within: 180)
-            usleep(UInt32(n) * 350_000)
-            settings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            if close.waitForExistence(timeout: 30) { continue }
-            lost.append(n + 1)
-            shot("lost\(n + 1)")
+            see(e, what, within: 180)
+            usleep(after * 1000)
+            e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            all += 1
+            if worked() { return }
+            lost.append("\(what) after \(after) ms")
+            shot("lost\(all)")
         }
-        print("== Taps right after the start: \(8 - lost.count) of 8 counted")
+        for after: UInt32 in [0, 350, 700, 1050, 1400, 1750, 2100, 2450] {
+            tap(settings, "Settings", after: after) { close.waitForExistence(timeout: 30) }
+        }
+        app.launch()
+        see(settings, "Settings", within: 180)
+        if low.waitForExistence(timeout: 5) {
+            print("== The button at the bottom is first at \((0..<8).map { _ in Int(low.frame.midY) }), \(Int(low.frame.height)) tall")
+            for after: UInt32 in [0, 0, 0, 0, 200, 400] {
+                tap(low, "the button at the bottom", after: after) {
+                    let from = Date()
+                    while settings.exists, Date().timeIntervalSince(from) < 30 { usleep(300_000) }
+                    return !settings.exists
+                }
+            }
+        }
+        print("== Taps right after the start: \(all - lost.count) of \(all) counted")
         XCTAssertTrue(lost.isEmpty, "These taps got lost: \(lost)")
     }
 }
