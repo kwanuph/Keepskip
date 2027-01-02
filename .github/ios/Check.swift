@@ -42,9 +42,20 @@ final class Check: XCTestCase {
         XCTFail("Missing: \(what). Buttons in the app: \(names(app)), from the system: \(names(system))")
     }
 
+    /// A place on this, from 0 to 1 across and down. Now and then the simulator says a button it has just found has no size, and a tap in its middle would land on its corner.
+    func spot(_ e: XCUIElement, _ x: CGFloat = 0.5, _ y: CGFloat = 0.5) -> XCUICoordinate {
+        var size = e.frame.size
+        for _ in 0..<20 where size.width < 8 || size.height < 8 {
+            print("The simulator says \(e.label) has the size \(size)")
+            usleep(250_000)
+            size = e.frame.size
+        }
+        return e.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: size.width * x, dy: size.height * y))
+    }
+
     func press(_ e: XCUIElement, _ what: String, within: TimeInterval = 20) {
         see(e, what, within: within)
-        e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        spot(e).tap()
         sleep(2)
     }
 
@@ -264,7 +275,7 @@ final class Check: XCTestCase {
         app.launch()
         see(trip, "the folder", within: 180)
         sleep(2)
-        trip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -24)).press(forDuration: 1)
+        spot(trip, 0.5, 0).withOffset(CGVector(dx: 0, dy: -24)).press(forDuration: 1)
         see(rename, "the menu of the folder")
         shot("menu")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
@@ -351,7 +362,7 @@ final class Check: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["FILM"] != nil, "Only for the film")
         let settings = button("Settings")
         func hold(_ e: XCUIElement) {
-            if e.waitForExistence(timeout: 20) { e.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6)).press(forDuration: 0.9) }
+            if e.waitForExistence(timeout: 20) { spot(e, 0.4, 0.6).press(forDuration: 0.9) }
             sleep(1)
         }
         app.launch()
@@ -373,7 +384,7 @@ final class Check: XCTestCase {
             app.launch()
             appear(e, what)
             usleep(after * 1000)
-            if let at { app.coordinate(withNormalizedOffset: .zero).withOffset(at).tap() } else { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+            if let at { app.coordinate(withNormalizedOffset: .zero).withOffset(at).tap() } else { spot(e).tap() }
             all += 1
             if worked() { return }
             lost.append("\(what) after \(after) ms")

@@ -142,7 +142,7 @@ jobs:
           # Every folder in the app is an album with the same name. Trip was deleted again, so its album is gone too.
           albums=$(sqlite3 "$lib" 'select ZTITLE from ZGENERICALBUM where ZKIND = 2 and ZTRASHEDSTATE = 0' | sort); folders=$(sqlite3 "$db" 'select name from folder' | sort); echo "Albums: $albums"; echo "Folders: $folders"; [ -n "$albums" ] && [ "$albums" = "$folders" ]
       - name: Film what buttons look like under a finger
-        if: ${{ !cancelled() && steps.touch.outcome == 'success' && matrix.part == 'all' }}
+        if: ${{ !cancelled() && steps.touch.outcome != 'skipped' && matrix.part == 'all' }}
         continue-on-error: true
         timeout-minutes: 6
         run: |
