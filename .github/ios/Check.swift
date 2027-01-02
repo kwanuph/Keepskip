@@ -96,9 +96,17 @@ final class Check: XCTestCase {
 
     /// Swipes the photo the way a thumb does
     func swipe(_ dx: CGFloat, _ dy: CGFloat) {
-        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
-        from.press(forDuration: 0.03, thenDragTo: from.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: .fast, thenHoldForDuration: 0)
-        sleep(1)
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)), before = lost()
+        func go() { from.press(forDuration: 0.03, thenDragTo: from.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: .fast, thenHoldForDuration: 0); sleep(1) }
+        go()
+        // Only if the simulator itself lost the touch, and only once. See trace.js.
+        if lost() > before { print("The simulator lost a swipe of \(dx), \(dy), so it goes again"); go() }
+    }
+
+    /// How many touches began and were taken back without ever moving
+    func lost() -> Int {
+        let note = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Lost touches: ")).firstMatch
+        return note.exists ? Int(note.label.split(separator: " ").last ?? "") ?? 0 : 0
     }
 
     /// A button with exactly this name. The space before a number may be missing.
