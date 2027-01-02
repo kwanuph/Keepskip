@@ -8,7 +8,7 @@ const AUTO = (() => {
   /* Reading */
   async function sheet1(me, i0, L, show) { // Reads some files, and puts their pictures in the heap if they're shown
     const b = await call('tiles', { ids: L.map(p => p.id), side: show ? TL.SIDE : 0 }); if (on !== me || me.gone || !show) return; const im = await createImageBitmap(new Blob([b], { type: 'image/jpeg' })), less = await Promise.all([2, 4].map(k => createImageBitmap(im, { resizeWidth: im.width / k, resizeHeight: im.height / k, resizeQuality: 'medium' }))); if (on !== me || me.gone) return;
-    TL.sheet(i0, [im, ...less]); [im, ...less].forEach(v => v.close()); const gap = clamp(700 / me.n, .25, 5), t = Math.max(T(), me.next); L.forEach((p, i) => TL.set(i0 + i, 5, t + i * gap)); me.next = t + L.length * gap;
+    TL.sheet(i0, [im, ...less]); [im, ...less].forEach(v => v.close()); const gap = clamp(700 / me.n, .25, 5), t = Math.max(T() - (me.next ? 0 : 130), me.next); /* The first ones are already on their way in, so the screen isn't empty for long */ L.forEach((p, i) => TL.set(i0 + i, 5, t + i * gap)); me.next = t + L.length * gap;
   }
   async function start() {
     if (on || S.demo || S.view === 'first' || $('.sheet', stage) || S.many || !S.loose.length) return; hush(); mateUp(true); sift(); index(); const L = [...S.loose].sort((a, b) => a.t - b.t || a.id - b.id), e = document.createElement('div'); e.className = 'sheet auto'; e.setAttribute('role', 'dialog'); e.setAttribute('aria-label', tr('Automatic sorting'));

@@ -3,6 +3,11 @@ const $ = (q, e = document) => e.querySelector(q), $$ = (q, e = document) => [..
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), mix = (a, b, t) => a + (b - a) * t, soft = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const io = t => (t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2), outQ = t => 1 - (1 - t) ** 4, rng = s => () => (s = (s * 16807) % 2147483647) / 2147483647, esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
 
+// Motion on a phone. GLIDE: quick to answer and soft at the end, like a spring that doesn't bounce.
+const GLIDE = t => (1 - (1 + 7 * t) * Math.exp(-7 * t)) / (1 - 8 * Math.exp(-7));
+// Ink under a finger, the same in glass buttons (drop.js) and the others (touch.js). It runs on by itself after a tap, as a tap is over before it gets anywhere. ms: how long it takes to soak a button this wide, run: how far it has come, FULL: when it's black all through and may thin out, THIN: seconds that takes, left: how much is left at a distance from the finger (1 is the farthest corner).
+const INK = { secs: w => clamp(.46 + w / 1300, .5, .7), run: k => 1 - (1 - Math.min(1, k)) ** 1.7, far: 1.65, FULL: .6, THIN: .42, left: (p, q) => (1 - soft(0, 1, p * 1.7 - .7 * q)) ** 1.5 };
+
 const DAY = 864e5, Dt = t => new Date(t), dkey = t => Math.floor(t / DAY), mmss = v => { const m = Math.floor(v / 60), z = n => String(Math.floor(n)).padStart(2, '0'); return m > 59 ? `${Math.floor(m / 60)}:${z(m % 60)}:${z(v % 60)}` : `${m}:${z(v % 60)}`; };
 const nap = ms => new Promise(f => setTimeout(f, ms)), nowLocal = () => Date.now() - new Date().getTimezoneOffset() * 6e4;
 

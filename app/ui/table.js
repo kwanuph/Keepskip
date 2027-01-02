@@ -191,12 +191,12 @@ function shelf(dt) { // Width and position of the boxes. The suggested one grows
   if (!sl) { let x = (x0 + x1 - L.reduce((a, g) => a + g.bw + gp, 0) + gp) / 2; for (const g of L) { g.dx = x + g.bw / 2; x += g.bw + gp; } }
   const xs = [l0 + kw + gp, l0 + all - kw - gp - nw, l0 + all - kw, l0], key = xs.map(v => v.toFixed(1)).join(); S.kx = xs[1] + nw / 2; if (S.kk !== key) { S.kk = key; xs.forEach((v, i) => ui.style.setProperty('--k' + i, v.toFixed(1) + 'px')); ui.style.setProperty('--kb', (H - r.y).toFixed(1) + 'px'); } S.snap = false;
 }
-function stands(t) { // Boxes move to their new places when the screen changes
+function stands(t, dt) { // Boxes move to their new places when the screen changes
   const on = boxed(), v = S.view, hid = !!$('.low1', stage); /* Makes room for naming a new folder */ S.hox = clamp(S.hox || 0, 0, S.hmax[v] || 0); for (const g of [...cases(), ...srcs]) {
     const here = g.src ? v === 'src' && g.n > 0 : on && (g !== spare || v === 'sort' && extra()), a0 = here && g.at?.[v], a = a0 && v === 'all' && S.big && S.hu ? Object.fromEntries(Object.keys(a0).map(k => [k, mix(a0[k], g.at.up[k], S.hu)])) : a0, to = here ? (v === 'sort' && PH && !S.burst ? { x: g.dx, y: g.by, w: g.bw, h: g.bh, f: g.bf, pw: g.bw * 1.5, m: 1, sx: g.dx, sy: g.by - g.bw * .555, sk: g.bw / SLAB.w * .76, ly: g.by + g.bw * .055, lw: g.lw } : v === 'sort' ? { x: g.dx, y: g.by, w: g.bw, h: g.bh, f: g.bf, pw: g.bw, m: 0, sx: g.dx, sy: g.by - g.bh + g.bw * .25, sk: g.bw * .58 / SLAB.w, ly: g.by - g.bf, lw: g.bw, nm: 1 } : a && { ...a, x: a.x - S.hox, sx: a.sx - S.hox }) : null, want1 = here && to ? (S.drop && g !== S.drop && typeof S.drop === 'object' ? .55 : 1) * (hid ? 0 : 1) : 0;
     if (to) { if (g.gf && g.geo && g.la > .02) { const k = clamp((t - g.gf.t0) / g.gf.d, 0, 1), e = g.gf.e(k), o = {}; for (const f in to) o[f] = mix(g.gf.f[f], to[f], e); g.geo = o; if (k >= 1) g.gf = null; else dirty = 3; } else { g.gf = null; g.geo = { ...to }; } g.up1 = (1 - g.sq) * 34 - g.hv * 8 - (S.drop === g ? 10 : 0); }
     else { g.gf = null; if (g.la < .02) g.flip = g.in = null; }
-    g.la += (want1 - g.la) * (still ? 1 : .2); if (Math.abs(want1 - g.la) > .01) dirty = Math.max(dirty, 2); else g.la = want1;
+    g.la += (want1 - g.la) * (still ? 1 : 1 - Math.exp(-dt / 75)); if (Math.abs(want1 - g.la) > .01) dirty = Math.max(dirty, 2); else g.la = want1;
   }
 }
 const FACE = [[.128, .04, .122], [-.128, .06, -.14], [0, -.01, .01]]; // From the front: sideways, down, tilt
@@ -218,7 +218,7 @@ function can1(ms) { // Screens without a Delete button get a can for as long as 
 }
 function eaten(L, e) { // e: the button they go into, if it isn't Delete
   if (still) return; L = L.filter(p => p.tw || e && p.cur).slice(0, 60); if (!L.length) return; const t0 = performance.now(), gap = Math.min(80, 640 / L.length), ms = gap * L.length + 620; if (e) S.sink = mouth(e); else if (!S.can?.isConnected || !S.can.matches('.key')) can1(ms + 260);
-  L.forEach((p, i) => { p.tw = { f: p.tw?.f || p.cur, t0: t0 + i * gap, d: 620, e: steady, toss: 1, n: i, end: () => { lid.v += 160; DROPS.gulp(S.can, i === L.length - 1); } }; }); dirty = 3; return nap(ms);
+  L.forEach((p, i) => { p.tw = { f: p.tw?.f || p.cur, eye: p.tw?.eye, t0: t0 + i * gap, d: 620, e: steady, toss: 1, n: i, end: () => { lid.v += 160; DROPS.gulp(S.can, i === L.length - 1); } }; }); dirty = 3; return nap(ms);
 }
 function poured(L) { // Undo: back out of the can
   if (still || !L.length) return; L = L.slice(0, 40); const t0 = performance.now() + 90, gap = Math.min(70, 480 / L.length); if (!S.can?.isConnected || !S.can.matches('.key')) can1(gap * L.length + 640); DROPS.gulp(S.can); L.forEach((p, i) => { if (!cast.includes(p)) cast.push(p); const done = p.tw?.toss > 0 ? 1 - clamp(p.tw.k || 0, 0, 1) : 0; p.tw = { t0: t0 + (done ? -90 - done * 600 : i * gap), d: 600, e: steady, toss: -1, n: i }; }); dirty = 3;
@@ -275,9 +275,9 @@ function face1(g, n, t) { // The image on a slab. A pale color until it arrives,
 }
 function slabs(t) {
   const out = []; for (const g of [...groups, ...srcs]) {
-    const b = g.geo; if (!b || b.m < .3 || g.la < .01) continue; const a = g.la * soft(.35, .8, b.m); if (b.sx < -b.w || b.sx > W + b.w) continue; if (g.flip && t >= g.flip.t0 + g.flip.d) g.flip = null; if (g.in && !g.in.some(x => x && t < x.t0 + x.d)) g.in = null; if (g.flip || g.in) dirty = 3;
-    for (const n of g.face.length > 1 || g.flip?.o.face.length > 1 ? [1, 0] : g.face.length || g.flip ? [0] : []) {
-      const o = { ...SLAB, ...slot(g, n), a }, [none, im, k] = face1(g, n, t); o.t = none; o.u = im || none; o.mix = k; if (k >= 1) { o.t = im; o.mix = 0; }
+    const b = g.geo; if (!b || b.m < .3 || g.la < .01) continue; const a = g.la * soft(.35, .8, b.m); if (b.sx < -b.w || b.sx > W + b.w) continue; if (g.flip && t >= g.flip.t0 + g.flip.d) g.flip = null; if (g.in && !g.in.some(x => x && t < x.t0 + x.d)) g.in = null; if (g.wait && t >= g.wait.till) g.wait = null; if (g.flip || g.in || g.wait) dirty = 3; const c = g.wait ? { ...g, ...g.wait } : g; if (g.wait) for (const n of [1, 0]) if (g.face[n]) face1(g, n, t); /* So it's there in time */
+    for (const n of c.face.length > 1 || g.flip?.o.face.length > 1 ? [1, 0] : c.face.length || g.flip ? [0] : []) {
+      const o = { ...SLAB, ...slot(c, n), a }, [none, im, k] = face1(c, n, t); o.t = none; o.u = im || none; o.mix = k; if (k >= 1) { o.t = im; o.mix = 0; }
       const f = g.flip, x = g.in?.[n]; if (f && t >= f.t0) { const e = clamp((t - f.t0) / f.d, 0, 1), old = face1(f.o, n, t)[1] || none; o.t = old; o.u = im || none; if (n) { o.mix = io(clamp(e * 1.9, 0, 1)); if (!g.face[1]) o.a *= 1 - o.mix; else if (!f.o.face[1]) o.a *= o.mix; } else { o.mix = 0; o.ry = 180 * setE(e); } } else if (f) { o.t = face1(f.o, n, t)[1] || none; o.u = null; o.mix = 0; if (n && !f.o.face[1]) o.a = 0; }
       if (x) { const e = clamp((t - x.t0) / x.d, 0, 1), s = setE(e); if (x.o) { for (const v of ['x', 'y', 's', 'rz', 'ry', 'rx', 'z', 'd', 'rim']) o[v] = mix(x.o[v] ?? 0, o[v] ?? 0, s); o.eye = x.o.eye * (1 - soft(.05, .18, e)); o.lid = 1 - soft(0, .16, e) * .95; if (e < .45) { o.t = x.o.t; o.u = im || none; o.mix = io(e / .45); } } else { o.y -= H * .2 * (1 - s); o.a *= soft(0, .2, e); } }
       if (o.mix >= 1) { o.t = o.u; o.mix = 0; } out.push(o);
