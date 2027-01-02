@@ -11,7 +11,7 @@ use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{msg_send, sel};
 use objc2_core_foundation::CGSize;
 use objc2_core_graphics::CGImage;
-use objc2_foundation::{NSArray, NSDate, NSDictionary, NSString, NSURL};
+use objc2_foundation::{NSArray, NSDate, NSDictionary, NSSortDescriptor, NSString, NSURL};
 use objc2_photos::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -86,6 +86,39 @@ fn millis(d: Option<Retained<NSDate>>) -> i64 {
     d.map_or(0, |d| (d.timeIntervalSince1970() * 1000.).round() as i64)
 }
 
+fn found(a: &PHAsset, kind: &'static str) -> Found {
+    let (id, made, edit) = unsafe { (a.localIdentifier(), a.creationDate(), a.modificationDate()) };
+    Found { path: pics::in_library(&id.to_string()), size: 0, mtime: millis(edit), born: millis(made), kind, cloud: false, note: None }
+}
+
+/// The newest photos, videos and screenshots, up to `per` of each, for the slabs on the first screens. Never asks for permission, and only goes back so far.
+pub fn recent(per: usize) -> Vec<Found> {
+    if !allowed() {
+        return Vec::new();
+    }
+    autoreleasepool(|_| {
+        let all = unsafe {
+            let with = PHFetchOptions::new();
+            with.setIncludeAssetSourceTypes(PHAssetSourceType::TypeUserLibrary);
+            let newest = NSSortDescriptor::sortDescriptorWithKey_ascending(Some(&NSString::from_str("creationDate")), false);
+            with.setSortDescriptors(Some(&NSArray::from_retained_slice(&[newest])));
+            PHAsset::fetchAssetsWithOptions(Some(&with))
+        };
+        let mut out: Vec<Found> = Vec::new();
+        for i in 0..unsafe { all.count() }.min(4000) {
+            let a = unsafe { all.objectAtIndex(i) };
+            let Some(k) = kind(&a) else { continue };
+            if out.iter().filter(|f| f.kind == k).count() < per {
+                out.push(found(&a, k));
+            }
+            if out.len() >= per * 3 {
+                break;
+            }
+        }
+        out
+    })
+}
+
 /// Every photo of the chosen kinds. Hidden ones, shared albums and all but the main shot of a burst are left out. `go` is the same as in scan::walk.
 pub fn list(want: &dyn Fn(&str) -> bool, go: &mut dyn FnMut(usize, f64) -> bool) -> Result<Vec<Found>, &'static str> {
     if !ask() {
@@ -105,8 +138,7 @@ pub fn list(want: &dyn Fn(&str) -> bool, go: &mut dyn FnMut(usize, f64) -> bool)
         out.extend(autoreleasepool(|_| {
             let a = unsafe { all.objectAtIndex(i) };
             let kind = kind(&a).filter(|k| want(k))?;
-            let (id, made, edit) = unsafe { (a.localIdentifier(), a.creationDate(), a.modificationDate()) };
-            Some(Found { path: pics::in_library(&id.to_string()), size: 0, mtime: millis(edit), born: millis(made), kind, cloud: false, note: None })
+            Some(found(&a, kind))
         }));
     }
     Ok(out)

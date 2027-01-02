@@ -524,8 +524,6 @@
  "To save folders as albums, allow all photos in Settings": "Um Ordner als Alben zu sichern, erlaube alle Fotos in den Einstellungen",
  "Couldn’t save to an album. Keepskip will try again.": "Sichern im Album nicht möglich. Es wird später erneut versucht.",
  "No access": "Kein Zugriff",
- "All photos allowed": "Alle Fotos erlaubt",
- "Only the photos you chose are allowed. Allow all of them to save folders as albums.": "Nur ausgewählte Fotos sind erlaubt. Erlaube alle, um Ordner als Alben zu sichern.",
  "Open Settings": "Einstellungen öffnen",
  "Clears what you skipped, kept or chose to delete. Your photos and albums are not touched.": "Setzt Übersprungenes, Gemerktes und zum Löschen Vorgemerktes zurück. Fotos und Alben bleiben unverändert.",
  "Other apps can’t open Apple Notes. Add the folder of a notes app that saves files, such as Obsidian.": "Andere Apps können Apple Notizen nicht öffnen. Füge den Ordner einer App hinzu, die Notizen als Dateien sichert, etwa Obsidian.",
@@ -547,5 +545,14 @@
  "Continue": "Fortfahren",
  "Tap Undo": "Tipp auf Rückgängig",
  "Tap the home button": "Tipp auf Startseite",
- "Tap Delete": "Tipp auf Löschen"
+ "Tap Delete": "Tipp auf Löschen",
+ "Photos and notes": "Fotos und Notizen",
+ "Note folders": "Notizordner",
+ "All photos": "Alle Fotos",
+ "Selected photos": "Ausgewählte Fotos",
+ "Allow all photos to save folders as albums": "Erlaube alle Fotos, um Ordner als Alben zu sichern",
+ "Add": "Hinzufügen",
+ "Haptics": "Haptik",
+ "Clear preview cache": "Vorschau-Cache leeren",
+ "Version##app": "Version"
 }

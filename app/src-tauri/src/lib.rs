@@ -450,6 +450,7 @@ async fn glance(app: AppHandle) -> Res<Vec<Value>> {
             roots.extend(notes::vaults().into_iter().map(|p| (p, "memo")));
         }
         let mut found = look::recent(&roots, 5, std::time::Duration::from_millis(900));
+        found.extend(library::recent(5)); // On an iPhone this is all there is
         if let Some(mut l) = notes::sticky_at().and_then(|p| notes::sticky(&p, &keep.cache)) {
             l.sort_by_key(|n| std::cmp::Reverse(n.edit.max(n.made)));
             found.splice(0..0, l.into_iter().take(3).map(|n| scan::Found { path: format!("{}|{}", notes::STICKY, n.key), size: n.body.len() as i64, mtime: n.edit, born: n.made, kind: "memo", cloud: false, note: Some(n) }));

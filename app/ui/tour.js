@@ -80,6 +80,6 @@ function tour(then) { // then: what to sort when it's over
   if (S.demo || !S.open) return; hush(); change(() => drill(then), { dur: 780 });
 }
 act.untour = done => {
-  const T = S.tour; if (!T) return; unsay(); hush(); S.tour = null; delete stage.dataset.tour; OPT.tour = '1'; keepSet('tour', '1'); change(() => { demoOut(); S.pull = S.drop = null; if (!S.open) { home(); S.view = 'first'; S.fs = 'what'; return draw(); } /* An iPhone shows it before anything is chosen */ T.then && S.loose ? (index(), S.n ? sorting(...T.then) : home()) : home(); }, { dur: 780 }); if (done !== true) toast(tr('You can replay the tutorial in Settings'), true);
+  const T = S.tour; if (!T) return; unsay(); hush(); S.tour = null; delete stage.dataset.tour; OPT.tour = SEEN; keepSet('tour', SEEN); change(() => { demoOut(); S.pull = S.drop = null; if (!S.open) { home(); S.view = 'first'; S.fs = 'what'; return draw(); } /* An iPhone shows it before anything is chosen */ T.then && S.loose ? (index(), S.n ? sorting(...T.then) : home()) : home(); }, { dur: 780 }); if (done !== true) toast(tr('You can replay the tutorial in Settings'), true);
 };
 act.tour = () => tour(S.view === 'sort' ? [S.src] : null); // Show it again from Settings

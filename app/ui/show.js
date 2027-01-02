@@ -94,7 +94,7 @@ function controls() { // Buttons over the front item
 }
 
 /* ---------- Drawing a frame ---------- */
-let sig = '', tk; const tick = () => (tk ??= (() => { const v = document.createElement('canvas'); v.width = v.height = 64; const c = v.getContext('2d'); c.fillStyle = '#2f6bff'; c.fillRect(0, 0, 64, 64); c.strokeStyle = '#fff'; c.lineWidth = 7; c.lineCap = c.lineJoin = 'round'; c.beginPath(); c.moveTo(19, 33); c.lineTo(28.5, 42.5); c.lineTo(46, 23); c.stroke(); return E.big(v); })()); // Check marks on selected items
+let sig = '', tk; const tick = () => (tk ??= (() => { const v = document.createElement('canvas'); v.width = v.height = 64; const c = v.getContext('2d'); c.fillStyle = '#0f1014'; c.fillRect(0, 0, 64, 64); c.strokeStyle = '#fff'; c.lineWidth = 7; c.lineCap = c.lineJoin = 'round'; c.beginPath(); c.moveTo(19, 33); c.lineTo(28.5, 42.5); c.lineTo(46, 23); c.stroke(); return E.big(v); })()); // Check marks on selected items
 let lull = 0, lullT = 0; // Since when images have been missing. If they take long, the light over the waiting cards moves 10 times a second instead of 60: drawing without a pause uses up the battery, and on a busy phone it holds up the photo library, which has the lowest priority.
 function frame(t) {
   requestAnimationFrame(frame); serve(); const dt = clamp(t - now, 1, 48); now = t; const hid = Math.max(SCENE.hide(t), AUTO.hide(t)); if (hid >= 1) return (AUTO.on ? AUTO : SCENE).paint(t, dt);
@@ -110,7 +110,7 @@ function frame(t) {
   drawn.sort((a, b) => a.cur.o - b.cur.o); E.begin(); let live = false, front1 = -1; const kk = DD / cam.F;
   for (const q of drawn) {
     if (VW?.q === q) continue; const p = q.ref || q, g = q.cur, ux = Q.rot(g.q, [1, 0, 0]), uy = Q.rot(g.q, [0, 1, 0]); if (g.o >= 1000) { if (front1 < 0) { front1 = E.mark(); trays = [...cases(), ...srcs]; } tray((g.o - 1000) / 150 | 0); } E.bend(g.bend ? bent1(g) : null); if (g.s > .01 && g.a > .02) E.shadow(V.add(g.p, g.so), ux, uy, g.w, g.h, g.r, g.sb, g.s * g.a);
-    const few = S.many && spread() && q.li != null, u2 = few ? PG().w / W : kk, on = few ? S.sel.has(q) : q.bx && !q.tw?.fly ? (S.burst ? S.sh.has(p) : S.view === 'sort' ? (S.mode === 'set' ? !S.off.has(p) : S.sel.has(p)) : null) : null; if (on && (few || S.burst || S.mode === 'kind')) E.solid(g.p, ux, uy, g.w + 7 * u2, g.h + 7 * u2, g.r + 3.5 * u2, g.a, [.184, .42, 1]);
+    const few = S.many && spread() && q.li != null, u2 = few ? PG().w / W : kk, on = few ? S.sel.has(q) : q.bx && !q.tw?.fly ? (S.burst ? S.sh.has(p) : S.view === 'sort' ? (S.mode === 'set' ? !S.off.has(p) : S.sel.has(p)) : null) : null; if (on && (few || S.burst || S.mode === 'kind')) E.solid(g.p, ux, uy, g.w + 7 * u2, g.h + 7 * u2, g.r + 3.5 * u2, g.a, dark ? [.93, .94, .96] : [.06, .063, .08]);
     const more = p.np > 1 && g.o < 1000 && !q.tw?.fly && (S.view === 'sort' || S.view === 'one') && !q.tw?.toss ? Math.min(2, p.np - 1) : 0; for (let i = more; i; i--) E.solid(V.add(g.p, V.add(V.mul(ux, 4.5 * i * kk), V.mul(uy, -4.5 * i * kk))), ux, uy, g.w, g.h, g.r, g.a, [.98 - .05 * i, .982 - .05 * i, .987 - .05 * i]);
     const slab = more || S.burst ? 0 : soft(.75, 1, g.ac || 0) * (g.th < 11 ? 1 : soft(120, 260, g.w / kk));
     if (p.lay >= 0) p.used = tickN; else if (!p.ld && !(p.lost1 > 2)) want.push(q); const ar = g.w / g.h, ia = p.asp, uv = ar > ia ? [0, drawn1(p) ? 0 : (1 - ia / ar) / 2, 1, ia / ar] : [doc(p) ? 0 : (1 - ar / ia) / 2, 0, ar / ia, 1]; let h = q.px > 300 ? sharp(q, q.px / Math.max(.2, ar > ia ? 1 : uv[2])) : p.lay < 0 ? less1(`${p.id}/${q.vr?.k || ''}/`) : null;

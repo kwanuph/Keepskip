@@ -524,8 +524,6 @@
  "To save folders as albums, allow all photos in Settings": "폴더를 앨범으로 저장하려면 설정에서 모든 사진을 허용하세요",
  "Couldn’t save to an album. Keepskip will try again.": "앨범에 저장하지 못했습니다. 잠시 후 다시 시도합니다.",
  "No access": "접근 권한 없음",
- "All photos allowed": "모든 사진 허용됨",
- "Only the photos you chose are allowed. Allow all of them to save folders as albums.": "선택한 사진만 허용됨. 모든 사진을 허용하면 폴더가 앨범으로 저장됩니다.",
  "Open Settings": "설정 열기",
  "Clears what you skipped, kept or chose to delete. Your photos and albums are not touched.": "스킵, 킵, 지울 파일을 모두 되돌립니다. 사진과 앨범은 그대로입니다.",
  "Other apps can’t open Apple Notes. Add the folder of a notes app that saves files, such as Obsidian.": "iPhone의 메모 앱은 다른 앱에서 열 수 없습니다. Obsidian처럼 메모를 파일로 저장하는 앱의 폴더를 추가하세요.",
@@ -547,5 +545,14 @@
  "Continue": "계속",
  "Tap Undo": "되돌리기를 누르세요",
  "Tap the home button": "홈 버튼을 누르세요",
- "Tap Delete": "지우기 버튼을 누르세요"
+ "Tap Delete": "지우기 버튼을 누르세요",
+ "Photos and notes": "사진과 메모",
+ "Note folders": "메모 폴더",
+ "All photos": "모든 사진",
+ "Selected photos": "선택한 사진",
+ "Allow all photos to save folders as albums": "모든 사진을 허용하면 폴더가 앨범으로 저장됩니다",
+ "Add": "추가",
+ "Haptics": "진동",
+ "Clear preview cache": "미리보기 캐시 비우기",
+ "Version##app": "버전"
 }

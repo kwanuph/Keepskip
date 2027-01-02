@@ -15,9 +15,9 @@ const SCENE = (() => {
     if (!c) return { t: LK.none }; const p = c.p, big1 = p.id > 0 && less1(`${p.id}/${p.vr?.k || ''}/`); if (big1) return { t: { t: big1, as: p.asp, c: p.tone || LK.pale, top: drawn1(p) || p.kind === 'doc' ? 1 : 0 } };
     if (!c.o) return { t: LK.none }; const k = clamp((t - c.t0) / 200, 0, 1); return k < 1 ? { t: LK.none, u: c.o, mix: k } : { t: c.o };
   }
-  const sign = i => { const L = [...S.pk]; return { o: plate(L.length ? L[i % L.length] : 'photo'), p: { id: 0 }, t0: 0 }; };
+  const sign = i => { const L = [...S.pk], F = flags.filter(m => S.pk.has(m.id)).flatMap(m => (m.face || []).filter(f => !f.sign)); return { o: F.length ? F[i % F.length] : plate(L.length ? L[i % L.length] : 'photo'), p: { id: 0 }, t0: 0 }; }; // The pictures the slabs were just showing, or an icon if there are none
   const ripe = c => c.o && !c.used;
-  function next(i) { // The next picture for a card while loading: one that was just read, or an icon until there is one
+  function next(i) { // The next picture for a card while loading: one that was just read, or one from the slabs until there is one
     const L = on.feed; for (const c of L) if (ripe(c)) { c.used = true; return c; } const had = L.filter(c => c.o); return had.length > 5 ? had[on.turn = ((on.turn ?? -1) + 1) % had.length] : sign(i);
   }
 

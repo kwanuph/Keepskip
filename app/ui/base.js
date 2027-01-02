@@ -11,6 +11,7 @@ const heard = fn => { const c = new Channel(); c.onmessage = fn; return c; }; //
 
 /* ---------- The top bar on Windows ---------- */
 const WIN = navigator.userAgent.includes('Windows'), IOS = window.KEEP_OS === 'ios'; /* An iPhone app sees the photo library and the folders the user picks in the Files app, but no drives or other apps */ document.documentElement.classList.toggle('win', WIN);
+const SEEN = IOS ? '2' : '1'; // What's saved once the tutorial has been seen. Raise it to show a tutorial that changed once more.
 let cover1 = () => {}; // When the scale changes, move the cover over the maximize button too
 if (WIN) {
   // Dragging an empty part of the top bar moves the window. CSS app-region isn't used: WebView2 and the app can end up waiting on each other during a transition.

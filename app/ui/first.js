@@ -23,9 +23,10 @@ const n0 = m => !!m.face?.[0]?.sign; // Whether the slab was showing its icon
 async function glance() { // Shows two recently saved files of each kind on the slabs. They aren't added to the queue.
   if (S.glance) return; S.glance = true; S.near1 = (await call('glance').catch(() => [])).map(make); await shine(S.near1);
 }
+const allowed1 = () => { S.glance = false; glance(); }; // iPhone: there's nothing to show until the photo library is allowed
 async function faced() { // When starting a session, show files that still need sorting. Only kinds that were never imported fall back to recent files.
   const by = {}; for (const p of items) if (!p.lead && !p.g && !p.left && !p.bin && !p.gone) (by[p.kind] ??= []).push(p); const L = KINDS1.flatMap(k => (by[k] || []).sort((a, b) => b.t - a.t).slice(0, 5)), key = L.map(p => p.id).join(); if (S.faced === key) return; S.faced = key; await shine(L, m => by[m.id]);
-  const none = flags.filter(m => !by[m.id]); if (!none.length) return; S.near1 ??= (await call('glance').catch(() => [])).map(make); await shine(S.near1, m => none.includes(m));
+  const none = flags.filter(m => !by[m.id]); if (!none.length) return; if (!S.near1?.length) S.near1 = (await call('glance').catch(() => [])).map(make); await shine(S.near1, m => none.includes(m));
 }
 async function shine(L, some = () => true) {
   await Promise.all(flags.filter(some).map(async m => {
@@ -106,7 +107,7 @@ async function bring() { // Reads the chosen sources one by one
   if (!still) { await nap(1700 - performance.now() + t1); await SCENE.finish(600); } if (!on()) return; const [x, y0, y1] = S.pit.read; SCENE.sink(x / 2, mix(y0, y1, .5)); heapUp(); S.picks = picks; S.checked = Date.now(); if (IOS) fileNames(); if (S.open) mates();
 }
 function past1() { // iPhone: after the answer about the photo library, the tutorial, or what to sort if it's been seen
-  S.no = false; if (OPT.tour !== '1') { LOAD.named(); drill(null); camTw = null; cam = look(camera()); return handed(); } change(() => { S.fs = 'what'; draw(); }, { dur: 620 }); shrink(); LOAD.named();
+  S.no = false; allowed1(); if (OPT.tour !== SEEN) { LOAD.named(); drill(null); camTw = null; cam = look(camera()); return handed(); } change(() => { S.fs = 'what'; draw(); }, { dur: 620 }); shrink(); LOAD.named();
 }
 if (IOS) document.addEventListener('visibilitychange', async () => { if (!document.hidden && S.view === 'first' && S.fs === 'ask' && S.no && await call('leave', { ask: false }).catch(() => 'no') !== 'no') past1(); }); // Back from the Settings app
 Object.assign(act, {

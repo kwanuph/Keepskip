@@ -39,7 +39,7 @@ windows = { version = "0.62", features = ["Data_Pdf", "Foundation", "Foundation_
 [target.'cfg(target_vendor = "apple")'.dependencies]
 libc = "0.2"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSFileManager", "NSLocale", "NSString", "NSURL", "NSUserDefaults"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSFileManager", "NSLocale", "NSSortDescriptor", "NSString", "NSURL", "NSUserDefaults"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "CFDictionary", "CFNumber", "CFString", "CFURL"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "CGAffineTransform", "CGColorSpace", "CGContext", "CGImage", "CGPDFDocument", "CGPDFPage", "CGBitmapContext"] }
 objc2-image-io = { version = "0.3", default-features = false, features = ["std", "CGImageSource", "objc2-core-graphics"] }

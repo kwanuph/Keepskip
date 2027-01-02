@@ -57,7 +57,7 @@ async function haul(w) {
       const at = p.sp.map(s => s.g).find(id => byId[id]) ?? null, to = p.g; p.g = at === to ? null : at; p.seq = p.g ? ++S.seq : 0; if (!to && !p.g) stay1(all1(p)); touched.add(p);
     }); steps++; later1(); change(() => put2(L), { dur: 620 });
   }
-  if (bad.length) failed(tr('Files that weren’t moved'), bad); else if (any && ['group', 'one'].includes(S.view) && !S.many && !$('.sheet', stage) && !$('.menu', stage)) draw();
+  if (bad.length) failed(tr('Files that weren’t moved'), bad); else if (any && ['group', 'one'].includes(S.view) && !S.many && !$('.sheet', stage) && !$(MENU, stage)) draw();
 }
 function stay1(L) { // Forgets where files came from, so they stay where they are now. Returns how to undo it.
   const was = L.flatMap(p => p.sp.filter(s => s.h).map(s => [s, s.h])), set = back => { was.forEach(([s, h]) => { s.h = back ? h : undefined; homes1.set(s.f, back ? h : ''); }); steps++; later1(); }; set(false); return () => set(true);

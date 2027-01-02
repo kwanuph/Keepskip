@@ -524,8 +524,6 @@
  "To save folders as albums, allow all photos in Settings": "要将文件夹存为相簿，请在“设置”中允许访问所有照片",
  "Couldn’t save to an album. Keepskip will try again.": "无法存入相簿，稍后会再试一次。",
  "No access": "没有访问权限",
- "All photos allowed": "已允许访问所有照片",
- "Only the photos you chose are allowed. Allow all of them to save folders as albums.": "仅允许访问所选照片。允许访问所有照片后，文件夹会存为相簿。",
  "Open Settings": "打开设置",
  "Clears what you skipped, kept or chose to delete. Your photos and albums are not touched.": "清除跳过、暂留和待删除的记录。照片和相簿不受影响。",
  "Other apps can’t open Apple Notes. Add the folder of a notes app that saves files, such as Obsidian.": "其他 App 无法打开 iPhone 的“备忘录”。请添加以文件保存笔记的 App 的文件夹，例如 Obsidian。",
@@ -547,5 +545,14 @@
  "Continue": "继续",
  "Tap Undo": "轻点“撤销”",
  "Tap the home button": "轻点“主页”按钮",
- "Tap Delete": "轻点“删除”按钮"
+ "Tap Delete": "轻点“删除”按钮",
+ "Photos and notes": "照片和笔记",
+ "Note folders": "笔记文件夹",
+ "All photos": "所有照片",
+ "Selected photos": "所选照片",
+ "Allow all photos to save folders as albums": "允许访问所有照片后，文件夹会存为相簿",
+ "Add": "添加",
+ "Haptics": "触感反馈",
+ "Clear preview cache": "清空预览缓存",
+ "Version##app": "版本"
 }

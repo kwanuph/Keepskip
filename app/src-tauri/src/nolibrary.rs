@@ -52,6 +52,10 @@ pub fn list(_want: &dyn Fn(&str) -> bool, _go: &mut dyn FnMut(usize, f64) -> boo
     Err("off")
 }
 
+pub fn recent(_per: usize) -> Vec<Found> {
+    Vec::new()
+}
+
 pub fn there(_id: &str) -> bool {
     #[cfg(test)]
     return pretend::PHOTOS.lock().unwrap().iter().any(|p| p.0 == _id);

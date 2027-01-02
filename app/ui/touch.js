@@ -2,31 +2,25 @@
 // A finger can't hover, right-click or press Esc, and it hides what it presses. So things answer while they're held, holding a file or a folder opens its menu, dialogs are pulled down to close, and a swipe from the left edge goes back.
 const byMouse = on => document.documentElement.classList.toggle('mouse', on); byMouse(matchMedia('(hover: hover)').matches); // Without this class, :hover does nothing (see build.mjs)
 for (const k of ['pointerdown', 'pointermove']) addEventListener(k, e => byMouse(e.pointerType !== 'touch'), true);
-const buzz = (firm = false) => { if (IOS) call('buzz', { firm }).catch(() => {}); }, SPRING = 'cubic-bezier(.32, .72, 0, 1)';
-addEventListener('click', e => { if (PH && e.target.closest?.('[role=switch], .pick button, .many1 button')) buzz(); }, true);
+const buzz = (firm = false) => { if (IOS && OPT.buzz === '1') call('buzz', { firm }).catch(() => {}); }, SPRING = 'cubic-bezier(.32, .72, 0, 1)';
+addEventListener('click', e => { if (PH && e.target.closest?.('[role=switch], .pick button, .many1 button, [data-lang], .pair button, .menu button')) buzz(); }, true);
 
-/* The ink that runs through glass buttons under a finger (drop.js) runs through the others too, behind their text, and after a quick tap as well. iOS shows :active late or not at all. */
-const blot = () => { // One picture of an ink blot, which then only grows, so it costs nothing while it moves. The same edge and smoke as in drop.js.
-  const N = 320, c = document.createElement('canvas'), x = c.getContext('2d'), im = x.createImageData(N, N), { floor, hypot, sin, cos } = Math, step = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); }, dir = new Map();
-  c.width = c.height = N; const at = (i, j, u, v) => { const k = i * 997 + j; let d = dir.get(k); if (!d) { const a = sin(i * 127.1 + j * 311.7) * 43758.5453, t = 6.28318 * (a - floor(a)); dir.set(k, d = [cos(t), sin(t)]); } return d[0] * u + d[1] * v; }, noi = (x, y) => { const i = floor(x), j = floor(y), u = x - i, v = y - j, a = u * u * u * (u * (u * 6 - 15) + 10), b = v * v * v * (v * (v * 6 - 15) + 10); return .5 + .72 * mix(mix(at(i, j, u, v), at(i + 1, j, u - 1, v), a), mix(at(i, j + 1, u, v - 1), at(i + 1, j + 1, u - 1, v - 1), a), b); };
-  for (let j = 0, n = 3; j < N; j++) for (let i = 0; i < N; i++, n += 4) { const X = (i / N * 2 - 1) * 100, Y = (j / N * 2 - 1) * 100, w = noi(X * .024 + 3.1, Y * .024 + 3.1) - .5, z = noi(X * .024 + 17.7, Y * .024 + 17.7) - .5, k = step(0, 45, hypot(X, Y)), p = X + w * 16 * k, q = Y + z * 16 * k, a = p + (noi(p * .062 + 41.3, q * .062 + 8.6) - .5) * 24 * k, b = q + (noi(p * .062 + 23.9, q * .062 + 61.2) - .5) * 24 * k, l = hypot(a, b) + (noi(a * .15 + 5, b * .15 + 5) - .5) * 7, all = 1 - step(57, 65, l), thread = (1 - Math.abs(2 * noi(a * .07 + w * 2 + 9, b * .07 + z * 2 + 9) - 1)) ** 5 * (1 - step(64, 82, l)) * (1 - all); im.data[n - 3] = im.data[n - 2] = 9; im.data[n - 1] = 12; im.data[n] = 255 * clamp(all * mix(.80, .97, step(.2, .62, noi(a * .021 + w, b * .032 + z))) + .5 * thread, 0, 1) * (1 - step(92, 99, hypot(X, Y))); }
-  x.putImageData(im, 0, 0); return c.toDataURL();
-};
-let ink = ''; const inkReady = () => { if (!ink) document.documentElement.style.setProperty('--blot', `url(${ink = blot()})`); }; if (PH) setTimeout(inkReady, 2600); // After the first screen has settled
+/* The ink that runs through glass buttons under a finger (drop.js) runs through the others too, and after a quick tap as well. iOS shows :active late or not at all. */
 let heldB = null, heldT = 0; const unheld = () => { clearTimeout(heldT); const b = heldB; heldB = null; if (!b) return; b.classList.remove('held'); const e = b.ink; if (e) setTimeout(() => dry(b, e), Math.max(0, 210 - (performance.now() - e.t0))); };
-function dry(b, e) { // Frame by frame, since a CSS transition that starts as a list scrolls can be over at once
-  if (b.ink !== e || e.matches('.out')) return; e.classList.add('out'); const t0 = performance.now(), step = () => { if (b.ink !== e) return; const k = still ? 1 : (performance.now() - t0) / 300; if (k >= 1) return dried(b); e.style.opacity = (1 - k) ** 1.6; if (k > .3) for (const n of e.words) n.classList.replace('inked', 'dried'); requestAnimationFrame(step); }; step();
+const slid = () => { const b = heldB, e = b?.ink; heldB = null; clearTimeout(heldT); if (!b) return; b.classList.remove('held'); if (e && !e.out) { e.out = e.cut = performance.now(); e.run(); } }; /* The finger scrolls instead: the ink stops where it is and fades */
+const inList = b => { for (let n = b.parentElement; n && n !== stage; n = n.parentElement) { const s = getComputedStyle(n); if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(s.overflowY) || n.scrollWidth > n.clientWidth + 1 && /auto|scroll/.test(s.overflowX)) return true; } return false; };
+const dry = (b, e) => { if (b.ink === e && !e.out) { e.out = performance.now(); e.run(); } }, dried = b => { b.ink?.remove(); b.ink = null; b.classList.remove('held1', 'held2'); };
+function inked(b, x, y) { // x, y: where the finger landed. The ink holds a light copy of the button, so text turns light exactly where the ink is.
+  if (heldB !== b || b.ink?.isConnected && !b.ink.out) return; dried(b); const e = document.createElement('ink-1'), s = getComputedStyle(b), under = b.matches('.ab > button') && b.nextElementSibling; /* The ink reaches the line below the title too */ e.ariaHidden = 'true'; e.inert = true; if (parseFloat(s.borderTopLeftRadius) < 8) e.className = 'bare';
+  const L = [b, under].filter(Boolean).map(n => { const c = n.cloneNode(true), own = $$('canvas', n); for (const q of [c, ...$$('*', c)]) for (const k of Object.keys(q.dataset)) q.removeAttribute('data-' + k); $$('canvas', c).forEach((q, i) => { if (own[i].width) q.getContext('2d')?.drawImage(own[i], 0, 0); }); c.classList.add('lit1'); return [n, c]; }); b.classList.add('held', 'held1'); if (s.position === 'static') b.classList.add('held2'); b.ink = e; b.append(e);
+  const r = e.getBoundingClientRect(), z = r.width / e.offsetWidth || 1; for (const [n, c] of L) { const q = n.getBoundingClientRect(); Object.assign(c.style, { left: (q.left - r.left) / z + 'px', top: (q.top - r.top) / z + 'px', width: n.offsetWidth + 'px', height: n.offsetHeight + 'px' }); e.append(c); }
+  const w = r.width / z, h = r.height / z, dx = (x - r.left) / z, dy = (y - r.top) / z, end = Math.hypot(Math.max(dx, w - dx), Math.max(dy, h - dy)), ms = still ? 1 : clamp(380 + w * .5, 440, 640), t0 = e.t0 = performance.now(); let on = false;
+  const step = () => { if (b.ink !== e) return; const t = performance.now(); if (e.cut) { const a = still ? 1 : (t - e.cut) / 150; if (a >= 1) return dried(b); e.style.opacity = 1 - a; return requestAnimationFrame(step); } const k = Math.min(1, (t - t0) / ms), o = e.out ? (still ? 1 : (t - e.out) / 420) : 0; if (o >= 1) return dried(b); const R = 7 + (end * 1.22 + 12) * (1 - (1 - k) ** 3), d = 3 + R * .12, C = end * 1.4 * (1 - (1 - o) ** 1.8); e.style.webkitMaskImage = e.style.maskImage = `radial-gradient(circle at ${dx}px ${dy}px, ${o ? `#0000 ${(C * .68 - 4).toFixed(1)}px, #000 ${C.toFixed(1)}px, ` : ''}#000 ${Math.max(R - d, C).toFixed(1)}px, #0000 ${Math.max(R, C + 1).toFixed(1)}px)`; if (k < 1 || o) requestAnimationFrame(step); else on = false; }; // Frame by frame, since a CSS transition that starts as a list scrolls can be over at once
+  e.run = () => { if (!on) { on = true; step(); } }; e.run();
 }
-function inked(b, x, y) { // x, y: where the finger landed
-  if (heldB !== b || b.ink?.isConnected && !b.ink.matches('.out')) return; dried(b); inkReady(); const e = b.ink = document.createElement('ink-1'), i = document.createElement('b'), s = getComputedStyle(b); b.classList.add('held', 'held1'); if (s.position === 'static') b.classList.add('held2'); e.ariaHidden = 'true'; e.t0 = performance.now(); if (parseFloat(s.borderTopLeftRadius) < 8) e.className = 'bare'; e.append(i);
-  const words = e.words = [...b.querySelectorAll('*')].filter(n => n.matches('svg') || n.namespaceURI !== 'http://www.w3.org/2000/svg' && [...n.childNodes].some(t => t.nodeType === 3 && t.data.trim())); if ([...b.childNodes].some(t => t.nodeType === 3 && t.data.trim())) words.push(b); const under = b.matches('.ab > button') && b.nextElementSibling; if (under) words.push(under, ...under.querySelectorAll('*')); /* The ink reaches the line below the title too */ b.append(e);
-  const r = e.getBoundingClientRect(), dx = x - r.left, dy = y - r.top, far = (Math.hypot(Math.max(dx, r.width - dx), Math.max(dy, r.height - dy)) + 4) / .47, /* The picture is solid up to there */ ms = still ? 1 : clamp(360 + r.width * .5, 420, 620); Object.assign(i.style, { left: dx - far + 'px', top: dy - far + 'px', width: far * 2 + 'px', height: far * 2 + 'px', animationDuration: ms + 'ms', rotate: (x * 7 + y * 13) % 360 + 'deg' });
-  for (const n of words) { const q = n.getBoundingClientRect(), d = Math.hypot(x - clamp(x, q.left, q.right), y - clamp(y, q.top, q.bottom)) * .6 + Math.hypot(Math.max(x - q.left, q.right - x), Math.max(y - q.top, q.bottom - y)) * .4; n.style.setProperty('--at', Math.round(Math.max(0, ms * (1 - (1 - Math.min(1, d / (far * .57))) ** (1 / 3)) - 30)) + 'ms'); n.classList.remove('dried'); n.classList.add('inked'); } // Each piece of text turns light as the ink gets to it
-}
-function dried(b) { const e = b.ink; if (!e) return; b.ink = null; e.remove(); for (const n of e.words) { n.classList.remove('inked', 'dried'); n.style.removeProperty('--at'); } b.classList.remove('held1', 'held2'); }
-addEventListener('touchstart', e => { unheld(); if (!PH || e.touches.length > 1) return; const b = e.target.closest?.('button:not(:disabled, .wet)'); if (b) { const { clientX: x, clientY: y } = e.touches[0]; heldB = b; b.spot = [x, y]; heldT = setTimeout(() => inked(b, x, y), 60); /* A moment later, so that scrolling doesn't set it off */ } }, { capture: true, passive: true });
-addEventListener('touchend', e => { if (heldB && !e.touches.length) { inked(heldB, ...heldB.spot); unheld(); } }, true); addEventListener('touchcancel', unheld, true); addEventListener('scroll', unheld, true);
-addEventListener('touchmove', e => { if (!heldB) return; const t = e.touches[0], r = heldB.getBoundingClientRect(); if (t.clientX < r.left - 8 || t.clientX > r.right + 8 || t.clientY < r.top - 8 || t.clientY > r.bottom + 8) unheld(); }, { capture: true, passive: true });
+addEventListener('touchstart', e => { unheld(); if (!PH || e.touches.length > 1) return; const b = e.target.closest?.('button:not(:disabled, .wet)'); if (b) { const { clientX: x, clientY: y } = e.touches[0]; heldB = b; b.spot = [x, y]; b.slides = inList(b); heldT = setTimeout(() => inked(b, x, y), b.slides ? 120 : 60); /* A moment later, so that scrolling doesn't set it off */ } }, { capture: true, passive: true });
+addEventListener('touchend', e => { if (heldB && !e.touches.length) { inked(heldB, ...heldB.spot); unheld(); } }, true); addEventListener('touchcancel', slid, true); addEventListener('scroll', slid, true);
+addEventListener('touchmove', e => { if (!heldB) return; const t = e.touches[0], r = heldB.getBoundingClientRect(); if (heldB.slides && Math.hypot(t.clientX - heldB.spot[0], t.clientY - heldB.spot[1]) > 8) slid(); else if (t.clientX < r.left - 8 || t.clientX > r.right + 8 || t.clientY < r.top - 8 || t.clientY > r.bottom + 8) unheld(); }, { capture: true, passive: true });
 
 /* Holding a file or a folder */
 let pressT = 0, holdT = 0;
@@ -46,12 +40,12 @@ function unstretch() { if (!rub) return; const at = slack(rub); rub = 0; rubbed(
 const bump = v => { if (PH && !still && spread()) cv.animate([{ translate: '0 0', easing: 'cubic-bezier(.2, .7, .4, 1)' }, { translate: `0 ${clamp(v * 26, -56, 56)}px`, offset: .3, easing: 'cubic-bezier(.4, 0, .2, 1)' }, { translate: '0 0' }], { duration: 460 }); }; // A list that was still moving when it reached its end
 
 /* Pulling a dialog down, and going back from the left edge */
-let own2 = null, slideT = 0; const slideUi = (x, ms) => { // Moves the whole screen sideways. What's moved becomes the box its buttons are placed in, so it has to be as large as the screen, and nothing may stay behind afterwards.
+let own2 = null, slideT = 0, skip1 = false; /* skip1: the old screen already left with the finger */ const slideUi = (x, ms) => { // Moves the whole screen sideways. What's moved becomes the box its buttons are placed in, so it has to be as large as the screen, and nothing may stay behind afterwards.
   clearTimeout(slideT); stage.classList.add('slid'); for (const e of [cv, ui, tags]) { e.style.transition = ms ? `translate ${ms}ms ${SPRING}` : ''; e.style.translate = x + 'px 0'; } if (ms) slideT = setTimeout(unslid, ms + 20);
 }, unslid = () => { clearTimeout(slideT); stage.classList.remove('slid'); for (const e of [cv, ui, tags]) e.style.transition = e.style.translate = ''; };
 function back3(x) { // Goes back, and the photos leave from where the finger let go of them
   const b = $('.back', ui); if (S.many) { b?.click(); return slideUi(0, 360); } /* Only the selection ends, and the list stays */ const by = V.mul(cam.r, x * DD / cam.F), days = $$('.day', tags); unslid(); for (const e of days) e.style.translate = x + 'px 0'; setTimeout(() => days.forEach(e => { e.style.translate = ''; }), 240); /* They fade where they are */
-  for (const p of cast) if (p.cur) p.cur = { ...p.cur, p: V.add(p.cur.p, by) }; b?.click();
+  for (const p of cast) if (p.cur) p.cur = { ...p.cur, p: V.add(p.cur.p, by) }; skip1 = true; b?.click(); skip1 = false;
 }
 addEventListener('touchstart', e => {
   own2 = null; if (!PH || e.touches.length > 1 || S.tour) return; const t = e.touches[0], s = $$('.sheet', stage).at(-1), card = s && $(':scope > .list', s); let down = !!card && !s.busy && !!$(':scope > .shut', card) && card.contains(e.target) && !e.target.closest('input');
@@ -70,11 +64,25 @@ function ended(e) {
 }
 addEventListener('touchend', ended, { capture: true, passive: false }); addEventListener('touchcancel', ended, true);
 
+/* What's gone from the screen leaves a picture behind, which nothing can press */
+function shade(e) {
+  const box = document.createElement('div'), c = e.cloneNode(true), own = $$('*', e), L2 = $$('*', c); box.className = stage.className + ' gone1'; box.style.cssText = stage.style.cssText; box.inert = true; box.ariaHidden = 'true'; box.append(c); stage.after(box);
+  own.forEach((n, i) => { const m = L2[i]; if (n.was1) m.scrollTop = n.was1; if (n.nodeName === 'INPUT') m.value = n.value; if (n.nodeName === 'CANVAS' && n.width && n.height) m.getContext('2d')?.drawImage(n, 0, 0); }); return [box, c];
+}
+/* From one screen to the next: buttons that aren't on the next one fade, new ones swell in their place one after another, and those on both stay */
+let scene1 = ''; const parts = root => { const L = [], go = e => { for (const c of e.children) c.matches('.foot, .cw, .tabs, .go2, .acts, .keys, .low2, .tub.slim') ? go(c) : L.push(c); }; go(root); return L; };
+function leaving(key) { // Called before the screen is drawn again. Returns what to do afterwards.
+  const was = scene1, none = () => {}; scene1 = key; if (!PH || still || !was || was === key || stage.matches('.slid, .wait') || skip1) return none; const mark = e => { const r = e.getBoundingClientRect(); return { k: `${e.dataset.do || e.className}|${e.textContent}`, x: r.left, y: r.top, w: r.width, h: r.height }; }, old = parts(ui).map(mark); if (!old.length) return none; const [box, c] = shade(ui), L = parts(c);
+  return () => {
+    let i = 0; const same = new Set(); for (const e of parts(ui)) { const m = mark(e), j = old.findIndex((o, j) => !same.has(j) && o.k === m.k && Math.abs(o.x - m.x) + Math.abs(o.y - m.y) + Math.abs(o.w - m.w) + Math.abs(o.h - m.h) < 2); if (j >= 0) { same.add(j); continue; } if (!m.w || getComputedStyle(e).animationName !== 'none') continue; const drop = e.matches(WELL); e.animate(drop ? { opacity: [0, 1], scale: [.78, 1] } : { opacity: [0, 1] }, { id: 'in1', duration: drop ? 420 : 260, delay: 40 + Math.min(i++, 6) * 24, easing: drop ? 'cubic-bezier(.3, 1.5, .5, 1)' : 'ease-out', fill: 'backwards' }); }
+    same.forEach(j => { L[j].style.visibility = 'hidden'; }); L.forEach((e, j) => { if (!same.has(j) && e.matches(WELL)) e.animate({ scale: [1, .9] }, { duration: 170, easing: 'ease-in', fill: 'forwards' }); }); c.animate({ opacity: [1, 0] }, { duration: 190, easing: 'ease-out', fill: 'forwards' }).onfinish = () => box.remove();
+  };
+}
+
 /* A closed dialog slides out the way it came. The dialog itself is gone at once, and a picture of it leaves. */
 addEventListener('scroll', e => { if (e.target.nodeType === 1) e.target.was1 = e.target.scrollTop; }, { capture: true, passive: true });
 new MutationObserver(L => {
   if (!PH || still) return; const e = L.flatMap(m => [...m.removedNodes]).filter(n => n.matches?.('.sheet:not(.look1, .auto, .busy)')).at(-1); if (!e || $('.sheet.next, .sheet.busy', stage)) return;
-  const box = document.createElement('div'), c = e.cloneNode(true), card = c.firstElementChild, own = $$('*', e), L2 = $$('*', c); box.className = stage.className + ' gone1'; box.style.cssText = stage.style.cssText; box.inert = true; box.ariaHidden = 'true'; box.append(c); stage.after(box);
-  own.forEach((n, i) => { const m = L2[i]; if (n.was1) m.scrollTop = n.was1; if (n.nodeName === 'INPUT') m.value = n.value; if (n.nodeName === 'CANVAS' && n.width && n.height) m.getContext('2d')?.drawImage(n, 0, 0); });
+  const [box, c] = shade(e), card = c.firstElementChild;
   card.animate(e.matches('.name1') ? [{ opacity: 1 }, { opacity: 0, translate: '0 -14px' }] : [{ translate: card.style.translate || '0 0' }, { translate: '0 calc(100% + 60px)' }], { duration: e.matches('.name1') ? 180 : 340, easing: SPRING, fill: 'forwards' }).onfinish = () => box.remove();
 }).observe(stage, { childList: true });

@@ -31,7 +31,7 @@ const PAGES = (() => {
     todo: { h: p => 30 + list(p).length * 40 + 16, d(c, p, h) {
       box(c, 0, 0, 300, h, 0, '#fff'); list(p).forEach((r, i) => {
         const y = 58 + i * 40; if (r.head) return say(c, r.t, 24, y, 24, 600);
-        if (r.on) { box(c, 24, y - 17, 23, 23, 7, '#2f6bff'); stroke(c, [[30, y - 5.5], [34.5, y - 1], [42, y - 10]], 2.6, '#fff'); } else { c.beginPath(); c.roundRect(25, y - 16, 21, 21, 6); c.lineWidth = 2; c.strokeStyle = '#b4b7bf'; c.stroke(); }
+        if (r.on) { box(c, 24, y - 17, 23, 23, 7, '#15161a'); stroke(c, [[30, y - 5.5], [34.5, y - 1], [42, y - 10]], 2.6, '#fff'); } else { c.beginPath(); c.roundRect(25, y - 16, 21, 21, 6); c.lineWidth = 2; c.strokeStyle = '#b4b7bf'; c.stroke(); }
         say(c, r.t, 60, y + 1, 20, 400, r.on ? '#7c7f88' : ink);
       }); } },
     voice: { h: () => 146, d(c, p, h, o) { // o.dim: playing or paused. A brighter copy is drawn over the part already played.

@@ -59,6 +59,15 @@ final class Check: XCTestCase {
         sleep(2)
     }
 
+    /// Scrolls the list in Settings until this is on the screen
+    func reach(_ e: XCUIElement, _ what: String) {
+        see(e, what)
+        for _ in 0..<6 where e.frame.maxY > app.frame.height - 60 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.75)).press(forDuration: 0.03, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            sleep(1)
+        }
+    }
+
     /// Taps this and waits for what comes of it. It taps only once, because a tap that gets lost is a bug in the app.
     func press(_ e: XCUIElement, _ what: String, within: TimeInterval = 20, until next: XCUIElement, _ name: String) {
         press(e, what, within: within)
@@ -286,6 +295,7 @@ final class Check: XCTestCase {
         see(settings, "Settings, after a swipe from the left edge of a folder")
         shot("edge")
         press(settings, "Settings", until: close, "Close")
+        reach(button("Appearance"), "Appearance")
         press(button("Appearance"), "Appearance", until: back, "Back")
         drag(12, 420, 270, 8)
         XCTAssertFalse(back.exists, "A swipe from the left edge goes back to the list")
@@ -294,6 +304,7 @@ final class Check: XCTestCase {
         drag(160, close.frame.midY, 4, 420)
         XCTAssertFalse(close.exists, "Pulling the title down closes Settings")
         press(settings, "Settings", until: close, "Close")
+        reach(button("Appearance"), "Appearance")
         press(button("Appearance"), "Appearance", until: back, "Back")
         drag(200, 420, 4, 380)
         XCTAssertFalse(close.exists, "Pulling a list down from its top closes it too")
@@ -368,7 +379,9 @@ final class Check: XCTestCase {
         app.launch()
         see(settings, "Settings", within: 180)
         sleep(3)
-        for name in ["Settings", "Appearance", "Flat", "Droplet", "Close"] { hold(button(name)) }
+        hold(settings)
+        reach(button("Appearance"), "Appearance")
+        for name in ["Appearance", "Flat", "Droplet", "Close"] { hold(button(name)) }
         hold(button("Continue sorting", "Start sorting"))
     }
 
