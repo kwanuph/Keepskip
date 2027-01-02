@@ -17,6 +17,9 @@ pub const SMALL: u32 = 320;
 pub enum Miss {
     /// OneDrive, iCloud or similar is still fetching it; ask again in a moment
     Later,
+    /// Only in iCloud. It has to be downloaded, which the caller didn't allow for.
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    Far,
     Never,
 }
 
@@ -130,9 +133,10 @@ fn plain(ext: &str) -> bool {
     ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp"].contains(&ext)
 }
 
+/// `cloud` means a file is only in the cloud. For a photo in the library it means it may be downloaded from iCloud.
 pub fn view(path: &Path, size: u32, cloud: bool) -> Result<RgbImage, Miss> {
     if let Some(id) = asset(path) {
-        return library::image(&id, size);
+        return library::image(&id, size, cloud);
     }
     let e = scan::ext(path.to_str().ok_or(Miss::Never)?);
     if e == "pdf" {

@@ -3,6 +3,7 @@
 use crate::pics::Miss;
 use crate::scan::{Found, Meta};
 use image::RgbImage;
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 #[cfg(test)]
@@ -63,11 +64,20 @@ pub fn there(_id: &str) -> bool {
     false
 }
 
-pub fn facts(_id: &str) -> Meta {
+pub fn closed() -> bool {
+    false
+}
+
+pub fn here(ids: &[&str]) -> Result<HashSet<String>, &'static str> {
+    Ok(ids.iter().filter(|i| there(i)).map(|i| i.to_string()).collect())
+}
+
+pub fn facts(ids: &[String]) -> Vec<Meta> {
     #[cfg(test)]
-    return pretend::PHOTOS.lock().unwrap().iter().find(|p| p.0 == _id).map(|p| Meta { t: p.2, exact: true, w: 3024, h: 4032, ..Default::default() }).unwrap_or(Meta { skip: true, ..Default::default() });
+    let one = |id: &String| pretend::PHOTOS.lock().unwrap().iter().find(|p| p.0 == *id).map(|p| Meta { t: p.2, exact: true, w: 3024, h: 4032, ..Default::default() });
     #[cfg(not(test))]
-    Meta { skip: true, ..Default::default() }
+    let one = |_: &String| None;
+    ids.iter().map(|id| one(id).unwrap_or(Meta { skip: true, ..Default::default() })).collect()
 }
 
 pub fn name(_id: &str) -> Option<String> {
@@ -79,12 +89,12 @@ pub fn name(_id: &str) -> Option<String> {
 
 pub fn calm() {}
 
-pub fn image(_id: &str, _size: u32) -> Result<RgbImage, Miss> {
+pub fn image(_id: &str, _size: u32, _online: bool) -> Result<RgbImage, Miss> {
     Err(Miss::Never)
 }
 
-pub fn movie(_id: &str) -> Option<PathBuf> {
-    None
+pub fn movie(_id: &str, _stamp: i64, _online: bool) -> Result<PathBuf, Miss> {
+    Err(Miss::Never)
 }
 
 pub fn delete(_ids: &[String]) -> Result<(), &'static str> {

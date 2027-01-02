@@ -11,12 +11,13 @@ use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{msg_send, sel};
 use objc2_core_foundation::CGSize;
 use objc2_core_graphics::CGImage;
-use objc2_foundation::{NSArray, NSDate, NSDictionary, NSSortDescriptor, NSString, NSURL};
+use objc2_foundation::{NSArray, NSDate, NSDictionary, NSError, NSNumber, NSSortDescriptor, NSString, NSURL};
 use objc2_photos::*;
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Mutex, mpsc};
+use std::sync::{Condvar, Mutex, mpsc};
 use std::time::Duration;
 
 fn status() -> PHAuthorizationStatus {
@@ -73,6 +74,26 @@ pub fn there(id: &str) -> bool {
     autoreleasepool(|_| asset(id).is_some())
 }
 
+/// Whether iOS can't open the library right now, as while it's being updated or repaired. It then looks empty, which doesn't mean the photos were deleted.
+pub fn closed() -> bool {
+    let why: Option<Retained<NSError>> = unsafe { msg_send![&*PHPhotoLibrary::sharedPhotoLibrary(), unavailabilityReason] };
+    why.is_some()
+}
+
+/// Which of these are still in the library
+pub fn here(ids: &[&str]) -> Result<HashSet<String>, &'static str> {
+    if ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    if closed() {
+        return Err("busy");
+    }
+    Ok(ids.chunks(500).flat_map(|c| autoreleasepool(|_| {
+        let all = assets(c.iter().copied());
+        (0..unsafe { all.count() }).map(|i| unsafe { all.objectAtIndex(i).localIdentifier() }.to_string()).collect::<Vec<_>>()
+    })).collect())
+}
+
 fn kind(a: &PHAsset) -> Option<&'static str> {
     match unsafe { a.mediaType() } {
         PHAssetMediaType::Video => Some("video"),
@@ -124,6 +145,9 @@ pub fn list(want: &dyn Fn(&str) -> bool, go: &mut dyn FnMut(usize, f64) -> bool)
     if !ask() {
         return Err("denied");
     }
+    if closed() {
+        return Err("busy");
+    }
     let all = unsafe {
         let with = PHFetchOptions::new();
         with.setIncludeAssetSourceTypes(PHAssetSourceType::TypeUserLibrary);
@@ -144,12 +168,11 @@ pub fn list(want: &dyn Fn(&str) -> bool, go: &mut dyn FnMut(usize, f64) -> bool)
     Ok(out)
 }
 
-/// Everything about a photo but its name
-pub fn facts(id: &str) -> Meta {
-    let read = || unsafe {
-        let a = asset(id)?;
+/// Everything about each photo but its name. Looking up many at once takes about as long as one.
+pub fn facts(ids: &[String]) -> Vec<Meta> {
+    let read = |a: &PHAsset| unsafe {
         let at = a.location().map(|l| l.coordinate());
-        Some(Meta {
+        Meta {
             t: scan::wall(millis(a.creationDate().or_else(|| a.modificationDate()))),
             exact: a.creationDate().is_some(),
             w: a.pixelWidth() as i64,
@@ -158,9 +181,13 @@ pub fn facts(id: &str) -> Meta {
             lon: at.map(|c| c.longitude),
             secs: Some(a.duration()).filter(|s| *s > 0.),
             ..Default::default()
-        })
+        }
     };
-    autoreleasepool(|_| read()).unwrap_or(Meta { skip: true, ..Default::default() }) // Deleted while the library was being read
+    let mut got: HashMap<String, Meta> = autoreleasepool(|_| {
+        let all = assets(ids.iter().map(String::as_str));
+        (0..unsafe { all.count() }).map(|i| unsafe { all.objectAtIndex(i) }).map(|a| (unsafe { a.localIdentifier() }.to_string(), read(&a))).collect()
+    });
+    ids.iter().map(|id| got.remove(id).unwrap_or(Meta { skip: true, ..Default::default() })).collect() // Skipped if it was deleted while the library was being read
 }
 
 /// The name a photo's file had when it came into the library, or nothing if iOS can't tell it now. It asks another process, which sometimes never answers, so nothing may wait for this.
@@ -176,29 +203,40 @@ pub fn calm() {
     unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0) };
 }
 
-/// A photo, or a frame from a video. Fetched from iCloud only if there's no copy on this device. Without a connection, or if the library is out of reach for a moment, the page asks again later.
-pub fn image(id: &str, size: u32) -> Result<RgbImage, Miss> {
+/// A photo, or a frame from a video. Fetched from iCloud only if there's no copy on this device and `online` is on. Without a connection, or if the library is out of reach for a moment, the page asks again later.
+pub fn image(id: &str, size: u32, online: bool) -> Result<RgbImage, Miss> {
     autoreleasepool(|_| {
         let a = asset(id).ok_or(Miss::Never)?;
-        draw(&a, size, false).or_else(|| draw(&a, size, true)).ok_or(Miss::Later)
+        draw(&a, size, online).ok_or(if online { Miss::Later } else { Miss::Far })
     })
 }
+
+/// Something the photo library hands over on a thread of its own
+struct Given(Option<Retained<AnyObject>>);
+unsafe impl Send for Given {} // UIImage can be used from any thread
 
 fn draw(a: &PHAsset, size: u32, online: bool) -> Option<RgbImage> {
     let (tx, rx) = mpsc::channel();
     let done = RcBlock::new(move |i: *mut AnyObject, _: *mut NSDictionary| {
-        let _ = tx.send(unsafe { i.as_ref() }.and_then(upright));
+        let _ = tx.send(Given(unsafe { Retained::retain(i) }));
     });
     let side = CGSize::new(size as f64, size as f64);
-    let _: PHImageRequestID = unsafe {
+    let all = unsafe { PHImageManager::defaultManager() };
+    let ask: PHImageRequestID = unsafe {
         let with = PHImageRequestOptions::new();
-        with.setSynchronous(true);
+        with.setSynchronous(!online); // Waiting this way can't be given up on, so a download is waited for below
         with.setDeliveryMode(PHImageRequestOptionsDeliveryMode::HighQualityFormat);
         with.setResizeMode(PHImageRequestOptionsResizeMode::Exact);
         with.setNetworkAccessAllowed(online);
-        msg_send![&*PHImageManager::defaultManager(), requestImageForAsset: a, targetSize: side, contentMode: PHImageContentMode::AspectFit, options: &*with, resultHandler: &*done]
+        msg_send![&*all, requestImageForAsset: a, targetSize: side, contentMode: PHImageContentMode::AspectFit, options: &*with, resultHandler: &*done]
     };
-    rx.recv_timeout(Duration::from_secs(60)).ok().flatten()
+    match rx.recv_timeout(Duration::from_secs(if online { 25 } else { 60 })) {
+        Ok(i) => upright(&*i.0?),
+        Err(_) => {
+            unsafe { all.cancelImageRequest(ask) };
+            None
+        }
+    }
 }
 
 /// The pixels of a UIImage, turned the way it's shown
@@ -213,6 +251,8 @@ fn upright(i: &AnyObject) -> Option<RgbImage> {
 /// A video being played, and where its file is. The file can only be read while the asset is around.
 struct Film {
     id: String,
+    /// When it was last edited
+    stamp: i64,
     path: PathBuf,
     _asset: Retained<AnyObject>,
 }
@@ -222,41 +262,75 @@ unsafe impl Send for Film {} // An AVAsset can be used from any thread
 static FILMS: Mutex<Vec<Film>> = Mutex::new(Vec::new());
 
 /// Where a video's file is, so it can be played. As edited in the Photos app, if that was saved as a file. Slow motion isn't, so it plays as it was shot.
-pub fn movie(id: &str) -> Option<PathBuf> {
-    if let Some(f) = FILMS.lock().unwrap().iter().find(|f| f.id == id) {
-        return Some(f.path.clone());
+///
+/// With `online` off, a video that's only in iCloud isn't downloaded.
+pub fn movie(id: &str, stamp: i64, online: bool) -> Result<PathBuf, Miss> {
+    let ready = || FILMS.lock().unwrap().iter().find(|f| f.id == id && f.stamp == stamp).map(|f| f.path.clone());
+    if let Some(p) = ready() {
+        return Ok(p);
     }
-    let f = film(id, PHVideoRequestOptionsVersion::Current).or_else(|| film(id, PHVideoRequestOptionsVersion::Original))?;
-    let path = f.path.clone();
-    let mut list = FILMS.lock().unwrap();
-    if list.len() > 3 {
-        list.remove(0);
+    // The page asks for several pieces at once. The first one fetches the video and the others wait for it.
+    static COMING: (Mutex<Vec<String>>, Condvar) = (Mutex::new(Vec::new()), Condvar::new());
+    let mut coming = COMING.0.lock().unwrap();
+    if coming.iter().any(|c| c == id) {
+        if !online {
+            return Err(Miss::Far); // It may take long, so don't wait here
+        }
+        while coming.iter().any(|c| c == id) {
+            coming = COMING.1.wait(coming).unwrap();
+        }
+        return ready().ok_or(Miss::Never);
     }
-    list.push(f);
-    Some(path)
+    coming.push(id.into());
+    drop(coming);
+    let got = film(id, PHVideoRequestOptionsVersion::Current, online).or_else(|e| if matches!(e, Miss::Far) { Err(e) } else { film(id, PHVideoRequestOptionsVersion::Original, online) });
+    let got = got.map(|f| {
+        let path = f.path.clone();
+        let mut list = FILMS.lock().unwrap();
+        list.retain(|f| f.id != id);
+        if list.len() > 3 {
+            list.remove(0);
+        }
+        list.push(Film { id: id.into(), stamp, ..f });
+        path
+    });
+    COMING.0.lock().unwrap().retain(|c| c != id);
+    COMING.1.notify_all();
+    got
 }
 
-fn film(id: &str, version: PHVideoRequestOptionsVersion) -> Option<Film> {
+fn film(id: &str, version: PHVideoRequestOptionsVersion, online: bool) -> Result<Film, Miss> {
     let (tx, rx) = mpsc::channel();
-    let done = RcBlock::new(move |v: *mut AnyObject, _: *mut AnyObject, _: *mut NSDictionary| {
+    let done = RcBlock::new(move |v: *mut AnyObject, _: *mut AnyObject, info: *mut NSDictionary| {
         let url = || unsafe {
             let v = Retained::retain(v)?;
             let file: bool = msg_send![&*v, respondsToSelector: sel!(URL)]; // Only AVURLAsset has one
             let url: Option<Retained<NSURL>> = if file { msg_send![&*v, URL] } else { None };
-            Some(Film { id: String::new(), path: PathBuf::from(url?.path()?.to_string()), _asset: v })
+            Some(Film { id: String::new(), stamp: 0, path: PathBuf::from(url?.path()?.to_string()), _asset: v })
         };
-        let _ = tx.send(url());
+        let far = || unsafe {
+            let yes: Option<Retained<NSNumber>> = msg_send![info.as_ref()?, objectForKey: PHImageResultIsInCloudKey];
+            yes
+        };
+        let _ = tx.send(url().ok_or(if far().is_some_and(|y| y.boolValue()) { Miss::Far } else { Miss::Never }));
     });
-    autoreleasepool(|_| unsafe {
+    let all = unsafe { PHImageManager::defaultManager() };
+    let ask: PHImageRequestID = autoreleasepool(|_| unsafe {
         let a = asset(id)?;
         let with = PHVideoRequestOptions::new();
         with.setVersion(version);
         with.setDeliveryMode(PHVideoRequestOptionsDeliveryMode::HighQualityFormat);
-        with.setNetworkAccessAllowed(true);
-        let _: PHImageRequestID = msg_send![&*PHImageManager::defaultManager(), requestAVAssetForVideo: &*a, options: &*with, resultHandler: &*done];
-        Some(())
-    })?;
-    rx.recv_timeout(Duration::from_secs(120)).ok().flatten().map(|f| Film { id: id.into(), ..f })
+        with.setNetworkAccessAllowed(online);
+        Some(msg_send![&*all, requestAVAssetForVideo: &*a, options: &*with, resultHandler: &*done])
+    }).ok_or(Miss::Never)?;
+    match rx.recv_timeout(Duration::from_secs(if online { 900 } else { 20 })) {
+        Ok(Err(Miss::Far)) if online => Err(Miss::Never), // No connection
+        Ok(f) => f,
+        Err(_) => {
+            unsafe { all.cancelImageRequest(ask) };
+            Err(Miss::Never)
+        }
+    }
 }
 
 /// Moves photos to the library's Recently Deleted album. iOS asks the user each time this is called, so pass them all at once.

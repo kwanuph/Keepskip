@@ -26,9 +26,9 @@ addEventListener('touchmove', e => { if (!heldB) return; const t = e.touches[0],
 let pressT = 0, holdT = 0;
 function pressed(q) { // q: where the finger landed, or nothing once it moves or lifts
   clearTimeout(pressT); clearTimeout(holdT); const mark = (g, p) => { if (S.press !== g) { S.press = g; dirty = 3; } if (S.hovp !== p) { nudge(S.hovp); nudge(p); S.hovp = p; dirty = 3; } }; if (!q) return mark(null, null); if (covers(q.y)) return;
-  const g = markAt(q.x, q.y), p = !g && S.view !== 'sort' && S.view !== 'one' && S.view !== 'first' ? under1(q.x, q.y) : null, it = g || (p && !p.g || spread() ? p : null); if (!it) return;
-  pressT = setTimeout(() => mark(g, g ? null : p), 50); /* A moment later, so that scrolling doesn't set it off */ if (S.many || S.tour || S.burst || S.view === 'first' || $('.sheet', stage)) return;
-  holdT = setTimeout(() => { if (!dn || dn.mv) return; dn = null; tap1 = null; cv.classList.remove('hold'); if (menuAt({ ...q, gap: 22 })) buzz(true); }, 420);
+  const g = markAt(q.x, q.y), p = !g && (S.view !== 'sort' || S.burst) && S.view !== 'one' && S.view !== 'first' ? under1(q.x, q.y) : null, it = g || (p && !p.g || spread() || S.burst ? p : null); if (!it) return;
+  pressT = setTimeout(() => mark(g, g ? null : p), 50); /* A moment later, so that scrolling doesn't set it off */ if (S.many || S.tour || S.view === 'first' || $('.sheet', stage)) return;
+  holdT = setTimeout(() => { if (!dn || dn.mv || (S.burst ? !p?.bx || !peer1(p.ref || p) : !menuAt({ ...q, gap: 22 }))) return; dn = null; taps1.clear(); cv.classList.remove('hold'); if (S.burst) { pressed(); enlarge(p); } buzz(true); }, 420); // A shot of a burst opens, so it can be looked at before choosing
 }
 
 /* Lists go a little past their ends and spring back */
@@ -48,12 +48,12 @@ function back3(x) { // Goes back, and the photos leave from where the finger let
   for (const p of cast) if (p.cur) p.cur = { ...p.cur, p: V.add(p.cur.p, by) }; skip1 = true; b?.click(); skip1 = false;
 }
 addEventListener('touchstart', e => {
-  own2 = null; if (!PH || e.touches.length > 1 || S.tour) return; const t = e.touches[0], s = $$('.sheet', stage).at(-1), card = s && $(':scope > .list', s); let down = !!card && !s.busy && !!$(':scope > .shut', card) && card.contains(e.target) && !e.target.closest('input');
+  if (own2?.on) return; /* Another finger doesn't let go of what the first one is moving */ own2 = null; if (!PH || e.touches.length > 1 || S.tour) return; const t = e.touches[0], s = $$('.sheet', stage).at(-1), card = s && $(':scope > .list', s); let down = !!card && !s.busy && !!$(':scope > .shut', card) && card.contains(e.target) && !e.target.closest('input');
   for (let n = e.target; down && n !== card; n = n.parentNode) if (n.scrollTop > 0) down = false; const edge = t.clientX < 30 && (s ? !!card?.matches('.in2') : spread() && S.view !== 'one' && !S.burst && !!$('.back', ui)); if (down || edge) own2 = { s, card, down, edge, x: t.clientX, y: t.clientY, to: '', on: false, tr: [] };
 }, { capture: true, passive: true });
 addEventListener('touchmove', e => {
   const g = own2; if (!g) return; const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y, far = Math.hypot(dx, dy); if (!g.to) { if (far < 4) return; g.to = g.edge && dx > Math.abs(dy) ? 'back' : g.down && dy > Math.abs(dx) ? 'down' : ''; }
-  if (!g.to || !e.cancelable) { if (!g.on) own2 = null; return; } e.preventDefault(); /* From the first move on, or iOS scrolls instead */ if (!g.on) { if (far < 10) return; g.on = true; tap1 = null; unheld(); if (!g.s) { dn = null; S.glide = null; cv.classList.remove('hold'); pressed(); } if (g.card) g.card.style.transition = ''; }
+  if (!g.to || !e.cancelable) { if (!g.on) own2 = null; return; } e.preventDefault(); /* From the first move on, or iOS scrolls instead */ if (!g.on) { if (far < 10) return; g.on = true; taps1.clear(); unheld(); if (!g.s) { dn = null; S.glide = null; cv.classList.remove('hold'); pressed(); } if (g.card) g.card.style.transition = ''; }
   g.tr.push([e.timeStamp, t.clientX, t.clientY]); while (g.tr.length > 2 && e.timeStamp - g.tr[1][0] >= 90) g.tr.shift(); g.d = Math.max(0, (g.to === 'down' ? dy : dx) - 10);
   if (g.to === 'down') { g.card.style.translate = `0 ${g.d}px`; g.s.style.setProperty('--vo', (1 - g.d / g.card.offsetHeight * .7).toFixed(3)); } else if (!g.s) slideUi(g.d); else g.s.page?.(1 - Math.min(1, g.d / g.card.clientWidth));
 }, { capture: true, passive: false });

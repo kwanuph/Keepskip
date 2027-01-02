@@ -1,16 +1,30 @@
 /* ---------- Playing audio and video ---------- */
 // Position, speed and volume. The sorting card and the viewer share the same bar.
 const RATES = [.5, .75, 1, 1.25, 1.5, 2, 3], TAPE = { rate: { voice: 1, video: 1 }, vol: 1, loop: false }, sound1 = p => p.kind === 'voice' || p.kind === 'video', times = r => `${String(r).replace('.', dec1(1.5)[1])}×`;
-const near = p => p.get || online(p), far2 = p => sound1(p) && !near(p) && p.sp.some(s => s.c && srcOf(s)?.online), src1 = p => `${KS}/f/${p.id}${p.get ? '?get' : ''}`; // far2: only in the cloud, so it has to be downloaded to play
+const near = p => p.get || online(p), far2 = p => sound1(p) && !near(p) && p.sp.some(s => (s.c || p.away) && srcOf(s)?.online), src1 = p => `${KS}/f/${p.id}${p.get ? '?get' : ''}`; // far2: only in the cloud, so it has to be downloaded to play. p.away: an iPhone only finds that out when the video is asked for.
 const tape = p => p.film || p.rec?.el, long1 = p => { const d = tape(p)?.duration; return d > 0 && isFinite(d) ? d : p.secs || 0; }, onair = () => { const q = VW?.q || front(), p = q && (q.ref || q); return p && sound1(p) && near(p) && !p.mute ? p : null; };
 function spool(p) { // The player for a file. Loops silently on the card and plays with sound in the viewer.
   if (tape(p)) return tape(p); const v = p.kind === 'video', m = v ? document.createElement('video') : new Audio(); Object.assign(m, { crossOrigin: 'anonymous', preload: 'auto', volume: TAPE.vol, muted: v, loop: v, playsInline: true }); m.defaultPlaybackRate = m.playbackRate = TAPE.rate[p.kind];
   if (v) p.film = m; else p.rec = { el: m, on: false }; for (const k of ['play', 'pause', 'timeupdate', 'seeked', 'durationchange', 'progress', 'volumechange', 'ratechange', 'waiting', 'canplay']) m.addEventListener(k, beat);
-  m.addEventListener('error', () => { if (tape(p) !== m) return; p.mute = true; p.film = p.rec = p.vr = null; dirty = 3; VW?.p === p ? VW.e.remove() : 0; S.ctlKey = ''; });
-  m.addEventListener('ended', () => { if (v) p.held = true; else p.rec.on = false; tone1(p); beat(); dirty = 3; }); m.src = src1(p); return m;
+  m.addEventListener('error', async () => { const r = IOS && await fetch(src1(p).split('?')[0] + '?is').catch(() => null); if (tape(p) !== m) return; letgo(p); if (r?.status === 202) { if (p.get) toast(tr('Couldn’t download it from iCloud. Check your internet connection.'), true); p.get = false; p.away = true; } else p.mute = true; dirty = 3; VW?.p === p ? VW.e.remove() : 0; S.ctlKey = ''; });
+  m.addEventListener('ended', () => { if (v) p.held = true; else p.rec.on = false; tone1(p); beat(); dirty = 3; }); m.src = src1(p); if (IOS && v) { reel1(p); alive1(p, m); } return m;
+}
+/* On an iPhone a video plays in a layer of its own over the card. Copying it into the card for every frame, as computers do, now and then makes iOS stop showing the video for good: only black is left while the time goes on. */
+const reels = document.createElement('div'), gone2 = new Map(); reels.id = 'reels'; if (IOS) cv.after(reels); // gone2: videos that are still on a card flying away, and since when
+const reel1 = p => { if (p.film.parentNode) return; p.reel ??= Object.assign(reels.appendChild(document.createElement('div')), { className: 'reel' }); p.reel.append(p.film); };
+function alive1(p, m) { // Shows the video once it has a picture. If the time goes on without any new ones, a new player takes over.
+  let asked = 0, last = 0; const seen = () => { asked = 0; last = m.currentTime; p.reel?.classList.add('on'); }, next = () => { if (!asked && m.requestVideoFrameCallback) { asked = performance.now(); last = m.currentTime; m.requestVideoFrameCallback(seen); } };
+  m.addEventListener('loadeddata', next); m.addEventListener('seeked', () => { asked = 0; }); m.addEventListener('timeupdate', () => { if (!m.videoWidth || p.film !== m) return; if (!m.requestVideoFrameCallback) return m.currentTime > .05 ? seen() : 0; if (!asked || m.paused || document.hidden) return next(); if (performance.now() - asked > 1600 && m.currentTime - last > 1.2) { const at = m.parentNode, t = m.currentTime, { muted, volume, loop, playbackRate } = m; if ((p.anew = (p.anew || 0) + 1) > 3) return; console.warn('No picture from the video, so it starts over', p.id, t); p.film = null; m.pause(); m.removeAttribute('src'); m.load(); m.remove(); const n = spool(p); Object.assign(n, { muted, volume, loop, playbackRate }); n.addEventListener('loadedmetadata', () => { n.currentTime = t; }, { once: true }); if (at !== p.reel) at?.append(n); n.play().catch(() => {}); } });
+}
+function screen1(q, p, g, ux) { // Keeps the video on its card
+  const b = p.reel, s = b && project(g.p); if (!s || p.film.parentNode !== b) return; const e = project(V.add(g.p, V.mul(ux, g.w / 2))), w = g.w * s.k, h = g.h * s.k, since = gone2.get(p); if (!b.w || !p.tw && !S.pull && Math.abs(b.w - w) > .5) { b.w = w; b.style.width = w.toFixed(1) + 'px'; b.style.height = h.toFixed(1) + 'px'; b.style.borderRadius = (g.r * s.k).toFixed(1) + 'px'; }
+  b.at = tickN; b.style.transform = `translate(${(s.x - b.w / 2).toFixed(2)}px, ${(s.y - b.w * h / w / 2).toFixed(2)}px) rotate(${(e ? Math.atan2(e.y - s.y, e.x - s.x) : 0).toFixed(4)}rad) scale(${(w / b.w).toFixed(4)})`; b.style.opacity = (g.bend ? 0 : g.a * (1 - soft(.15, .6, S.pull && S.near || 0)) /* The card itself goes into the folder, behind its front */ * (since && p.g ? 1 - soft(0, 160, now - since) : 1)).toFixed(3); b.style.zIndex = since ? 2 : 1;
+}
+function screens() { // Videos whose card isn't on the screen are hidden, and ones that have flown away are let go
+  for (const b of reels.children) if (b.at !== tickN) b.style.opacity = 0; for (const [p, t] of gone2) if (now - t > 150 && !p.tw && !p.flew?.tw || now - t > 1500) letgo(p); else dirty = Math.max(dirty, 2);
 }
 function letgo(p) { // Stop and release files that are no longer in front
-  const m = tape(p); if (m) { m.pause(); m.removeAttribute('src'); m.load(); } if (p.ft) E.drop(p.ft); p.film = p.ft = p.rec = p.vr = p.flip = p.to = null; p.pg = 0; p.held = false;
+  const m = tape(p); gone2.delete(p); if (m) { m.pause(); m.removeAttribute('src'); m.load(); } p.reel?.remove(); p.reel = p.flew = null; if (p.ft) E.drop(p.ft); p.film = p.ft = p.rec = p.vr = p.flip = p.to = null; p.pg = 0; p.held = false;
 }
 function run(p, on) { const m = spool(p); on ??= m.paused || m.ended; if (p.kind === 'video') p.held = !on; else p.rec.on = on; if (on) { if (m.ended) m.currentTime = 0; m.play().catch(() => {}); } else m.pause(); tone1(p); beat(); dirty = 3; }
 function tone1(p) { const r = p.rec; if (!r) return; const k = r.on ? 'on' : r.el.currentTime > .05 && !r.el.ended || p.to != null ? 'off' : ''; if ((p.vr?.k || '') !== k) { p.vr = k ? { k, dim: 1, on: r.on ? 1 : 0 } : null; dirty = 3; } }

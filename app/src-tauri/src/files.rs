@@ -216,10 +216,12 @@ fn delete_photos(keep: &Keep, ids: &[i64], batch: i64) -> Sql<(Vec<Done>, Vec<i6
             None => rest.push(*id),
         }
     }
-    let (here, gone): (Vec<_>, Vec<_>) = list.into_iter().partition(|(asset, _)| library::there(asset));
+    let found = library::here(&list.iter().map(|p| &p.0[..]).collect::<Vec<_>>());
+    let (here, gone): (Vec<_>, Vec<_>) = list.into_iter().partition(|(asset, _)| found.as_ref().map_or(true, |f| f.contains(asset)));
+    let lost = if library::full() { Ok(()) } else { Err("gone") }; // With only some photos allowed, one that can't be seen may still be there
     let mut jobs = Vec::new();
-    let mut res = Ok(());
-    if !here.is_empty() {
+    let mut res = found.map(|_| ()).map_err(|_| "slow");
+    if !here.is_empty() && res.is_ok() {
         {
             let mut db = keep.db.lock().unwrap();
             let tx = db.transaction()?;
@@ -236,7 +238,7 @@ fn delete_photos(keep: &Keep, ids: &[i64], batch: i64) -> Sql<(Vec<Done>, Vec<i6
         end(&tx, job, if res.is_ok() { "done" } else { "failed" }, None)?;
     }
     let mut out = Vec::new();
-    for (r, res) in here.iter().map(|p| (&p.1, res)).chain(gone.iter().map(|p| (&p.1, Ok(())))) {
+    for (r, res) in here.iter().map(|p| (&p.1, res)).chain(gone.iter().map(|p| (&p.1, lost))) {
         if res.is_ok() {
             store::remove(&tx, r.id)?;
             pics::forget(&keep.cache, r.id, r.mtime);
@@ -664,6 +666,8 @@ pub fn recover(db: &Connection, cache: &Path) -> Sql<()> {
                 }
                 ok
             }
+            // Asking the photo library could hold up the app while it starts. The next read drops the photos that were deleted.
+            _ if pics::asset(Path::new(&src)).is_some() => false,
             _ => !there(&src),
         };
         end(db, job, if done { "done" } else { "failed" }, None)?;

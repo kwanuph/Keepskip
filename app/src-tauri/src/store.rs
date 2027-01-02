@@ -282,6 +282,9 @@ struct Item {
     r: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     lost: bool,
+    /// When a photo in the library was last edited. Its picture may be another one since then.
+    #[serde(skip_serializing_if = "is0")]
+    v: i64,
     #[serde(skip_serializing_if = "is0")]
     m: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -316,7 +319,8 @@ pub fn items(db: &Connection) -> Sql<String> {
         twins.entry(t).or_default().push(s);
     }
     let mates: HashMap<i64, i64> = db.prepare("select mate, count(*) from file where mate is not null group by mate")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Sql<_>>()?;
-    let list: Vec<Item> = db.prepare(&format!("select id, kind, t, exact, size, w, h, lat, lon, secs, body, lost, lead, bin, later, edit, path, {COLS} from file where twin is null and mate is null and hide = 0 order by id"))?.query_map([], |r| {
+    let list: Vec<Item> = db.prepare(&format!("select id, kind, t, exact, size, w, h, lat, lon, secs, body, lost, lead, bin, later, edit, path, {COLS}, iif(path like 'photos|%', mtime, 0) as ver from file where twin is null and mate is null and hide = 0
+        and not (lost = 1 and path like 'photos|%' and (bin > 0 or not exists (select 1 from member where file = file.id and folder <> 0))) order by id"))?.query_map([], |r| {
         let (id, k, path): (i64, String, String) = (r.get(0)?, r.get(1)?, r.get(16)?);
         let title: Option<String> = r.get(21)?;
         let recorded = k == "video" && scan::recorded(title.as_deref().unwrap_or(&path));
@@ -328,7 +332,7 @@ pub fn items(db: &Connection) -> Sql<String> {
         if let (Some(b), Some(n)) = (&mut b, cut) {
             b.truncate(n);
         }
-        Ok(Item { id, k, t: r.get(2)?, x: r.get(3)?, z: r.get(4)?, w: r.get(5)?, h: r.get(6)?, g, sec: r.get(9)?, b, l: cut.is_some(), e: r.get(15)?, r: recorded, lost: r.get(11)?, m: mates.get(&id).copied().unwrap_or(0), lead: r.get(12)?, bin: r.get(13)?, later: r.get(14)?, fo: fo.remove(&id).unwrap_or_default(), sp })
+        Ok(Item { id, k, t: r.get(2)?, x: r.get(3)?, z: r.get(4)?, w: r.get(5)?, h: r.get(6)?, g, sec: r.get(9)?, b, l: cut.is_some(), e: r.get(15)?, r: recorded, lost: r.get(11)?, v: r.get("ver")?, m: mates.get(&id).copied().unwrap_or(0), lead: r.get(12)?, bin: r.get(13)?, later: r.get(14)?, fo: fo.remove(&id).unwrap_or_default(), sp })
     })?.collect::<Sql<_>>()?;
     Ok(serde_json::to_string(&list).unwrap_or("[]".into()))
 }
@@ -669,7 +673,16 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
         }
     }
     // In the index but not seen this time. Check each one before believing it's gone.
-    let mut gone: Vec<(&String, &Row)> = known.iter().filter(|(p, r)| r.source == source && !seen.contains(*p) && !there(Path::new(p))).collect();
+    let mut gone: Vec<(&String, &Row)> = known.iter().filter(|(p, r)| r.source == source && !seen.contains(*p)).collect();
+    if photos {
+        let ids: Vec<String> = gone.iter().filter_map(|(p, _)| pics::asset(Path::new(p))).collect();
+        let here = library::here(&ids.iter().map(|i| &i[..]).collect::<Vec<_>>())?;
+        gone.retain(|(p, _)| !pics::asset(Path::new(p)).is_some_and(|i| here.contains(&i)));
+    } else {
+        gone.retain(|(p, _)| !there(Path::new(p)));
+    }
+    // A photo deleted in the Photos app is gone for good. If the user only stopped allowing it, or the whole library looks empty, it may come back.
+    let sure = photos && library::full() && !seen.is_empty();
     // Files indexed before that turn out to belong to a program
     let shut: HashSet<&Path> = walk.aside.iter().map(|(p, _)| p.as_path()).collect();
     let owned: Vec<&Row> = known.iter().filter(|(p, r)| {
@@ -704,18 +717,23 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
         tell(3, list.len(), kind, 0.);
     };
     let (all, n) = (new.len(), AtomicUsize::new(0));
-    let metas: Vec<Meta> = new.par_iter().map(|f| {
-        if stop() {
-            return Meta::default();
-        }
-        let m = scan::meta(f);
+    let one = |f: &Found, m: Meta| {
         show(f, &m);
         let k = n.fetch_add(1, Ordering::Relaxed) + 1;
         if k == all || due() {
             tell(1, k, all, k as f64 / all as f64);
         }
         m
-    }).collect();
+    };
+    let metas: Vec<Meta> = if photos {
+        new.par_chunks(200).flat_map_iter(|c| {
+            let ids: Vec<String> = c.iter().filter_map(|f| pics::asset(Path::new(&f.path))).collect();
+            let l = if stop() { Vec::new() } else { library::facts(&ids) };
+            c.iter().zip(l.into_iter().chain(std::iter::repeat_with(Meta::default))).map(|(f, m)| one(f, m)).collect::<Vec<_>>()
+        }).collect()
+    } else {
+        new.par_iter().map(|f| if stop() { Meta::default() } else { one(f, scan::meta(f)) }).collect()
+    };
     if stop() {
         return Err(ended().into());
     }
@@ -765,10 +783,11 @@ pub fn read(keep: &Keep, source: i64, quiet: bool, tell: &(dyn Fn(u8, usize, usi
             }
         }
         for (_, r) in &gone {
-            // A photo deleted in the Photos app is gone for good. If the user only stopped allowing it, it may come back.
-            let kept: bool = !(photos && library::full()) && tx.query_row("select exists (select 1 from member where file = ?1 and folder <> 0) and not exists (select 1 from file where twin = ?1)", [r.id], |r| r.get(0))?;
+            let kept: bool = !sure && (photos || tx.query_row("select exists (select 1 from member where file = ?1 and folder <> 0) and not exists (select 1 from file where twin = ?1)", [r.id], |r| r.get(0))?);
             if kept {
                 tx.execute("update file set lost = 1 where id = ?", [r.id])?; // Report the ones in folders whose originals are gone
+                lost += !(photos && r.lost) as usize;
+                continue;
             } else {
                 remove(&tx, r.id)?;
                 pics::forget(&keep.cache, r.id, r.mtime);

@@ -26,7 +26,7 @@ fn bench(name: &str) -> Bench {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("Photos/Trip")).unwrap();
     let db = store::open(&dir.join("test.db")).unwrap();
-    let keep = Keep { db: db.into(), cache: dir.join("cache"), pool: pics::Pool::new(1), reading: Default::default(), wait: Default::default(), stop: Default::default(), halt: Default::default(), look: Default::default(), nobin: Default::default(), glance: Default::default() };
+    let keep = Keep { db: db.into(), cache: dir.join("cache"), pool: pics::Pool::new(1), far: pics::Pool::new(0), reading: Default::default(), wait: Default::default(), stop: Default::default(), halt: Default::default(), look: Default::default(), nobin: Default::default(), glance: Default::default() };
     Bench { dir, keep }
 }
 
@@ -240,20 +240,32 @@ fn photo_library() {
     assert!(r.len() == 4 && r.iter().all(|d| d.ok));
     assert_eq!((*ASKED.lock().unwrap(), PHOTOS.lock().unwrap().len(), b.items().len()), (1, 2, 2));
 
-    // No longer allowed: dropped, unless it's in a folder, where it waits to be allowed again
+    // No longer allowed: out of sight, but what was chosen for it is still there once it's allowed again. One in a folder is listed as missing.
+    let bin = |id: i64, n: i64| store::save(&mut b.keep.db.lock().unwrap(), serde_json::from_value(serde_json::json!({ "items": [{ "id": id, "bin": n, "later": 0, "lead": null, "fo": [] }] })).unwrap()).unwrap();
+    let other = b.items()[1]["id"].as_i64().unwrap();
+    bin(other, 7);
     let gone = || store::read(&b.keep, s, false, &|_, _, _, _| {}).unwrap().gone;
     *SOME.lock().unwrap() = true;
     let last = std::mem::take(&mut *PHOTOS.lock().unwrap());
     assert_eq!(gone(), 2);
     let left = b.items();
     assert_eq!((left.len(), &left[0]["lost"], &left[0]["fo"]), (1, &true.into(), &serde_json::json!([[1, 1]])));
-    // Deleted in another app: dropped
-    *PHOTOS.lock().unwrap() = last;
+    assert_eq!(gone(), 0); // Told once
+    let r = files::delete(&b.keep, &[other], false, &|_| {}).unwrap();
+    assert_eq!((r[0].ok, r[0].why), (false, Some("gone"))); // It may still be there, so it isn't called deleted
+    *PHOTOS.lock().unwrap() = last.clone();
     *SOME.lock().unwrap() = false;
     b.read(s);
-    assert_eq!((b.items().len(), &b.items()[0]["fo"]), (2, &serde_json::json!([[1, 1]])));
+    assert_eq!((b.items().len(), &b.items()[0]["fo"], &b.items()[1]["bin"]), (2, &serde_json::json!([[1, 1]]), &7.into()));
+    // The whole library looks empty: nothing is believed to be deleted
     PHOTOS.lock().unwrap().clear();
-    assert_eq!((gone(), b.items().len()), (2, 0));
+    gone();
+    *PHOTOS.lock().unwrap() = last;
+    b.read(s);
+    assert_eq!((b.items().len(), &b.items()[1]["bin"]), (2, &7.into()));
+    // Deleted in another app: dropped
+    PHOTOS.lock().unwrap().remove(0);
+    assert_eq!((gone(), b.items().len()), (1, 1));
 }
 
 /// Folders and the albums in the Photos app follow each other. A change on one side never undoes one on the other.

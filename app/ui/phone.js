@@ -9,8 +9,8 @@ function phoned() {
 function seatsPh() { // Home: files on the desk, then one row of folders that scrolls sideways, then the count and the start button
   const y0 = SAFE.t + 62, y1 = H - SAFE.b - (S.n ? 140 : 96) - ((S.n ? S.nb && S.nl : S.nb || S.nl) ? 44 : 0); S.hmax = {}; S.nms = {}; S.big = null; S.pit = { read: [W, y0, H - SAFE.b - 24] };
   for (const v of ['all', 'src', 'find']) {
-    const L = v === 'src' ? srcs.filter(s => s.n) : groups, n = L.length, w = 98, cell = 118, h = w * .925 + 50, wide = n * cell + 24, from = y1 - h; S.hmax[v] = Math.max(0, wide - W); S.nms[v] = true;
-    L.forEach((g, i) => { const x = S.hmax[v] ? 12 + (i + .5) * cell : W / 2 + (i - (n - 1) / 2) * cell; (g.at ??= {})[v] = { x, y: from + w * .87, w, h: w * .8, f: w * .535, pw: w * 1.5, m: 1, sx: x, sy: from + w * .315, sk: w / SLAB.w * .76, ly: from + w * .925, lw: cell - 6 }; }); S.pit[v] = [W, v === 'find' ? y0 + 60 : y0, n ? from + 6 : y1];
+    const L = v === 'src' ? srcs.filter(s => s.n) : groups, n = L.length, w = 98, cell = n === 1 ? 260 : n === 2 ? 160 : 118, /* One or two have room for their whole name */ h = w * .925 + 50, wide = n * cell + 24, from = y1 - h; S.hmax[v] = Math.max(0, wide - W); S.nms[v] = true;
+    L.forEach((g, i) => { const x = S.hmax[v] ? 12 + (i + .5) * cell : W / 2 + (i - (n - 1) / 2) * cell; (g.at ??= {})[v] = { x, y: from + w * .87, w, h: w * .8, f: w * .535, pw: w * 1.5, m: 1, sx: x, sy: from + w * .315, sk: w / SLAB.w * .76, ly: from + w * .925, lw: cell - 6 }; }); S.pit[v] = [W, v === 'find' ? y0 + 60 : y0, n ? from - 10 : y1];
   }
 }
 function standPh() { // First run: the three slabs share the room above the bar, and loaded files stay above the card
@@ -36,7 +36,7 @@ const flung = (x, y, vx, vy) => (Math.hypot(vx, vy) < .45 || Math.hypot(x, y) < 
 const sayPh = Object.assign(document.createElement('div'), { className: 'aim1', hidden: true }); tags.before(sayPh);
 function tellPh(aim, quiet) { // Shows the outcome at the top of the screen, away from the finger, while the file is held. quiet: only marks the button, for the tutorial
   const g = aim === 'put' ? (S.drop && typeof S.drop !== 'string' ? S.drop : S.tour ? box1() : S.g) : null, key1 = aim && aim + (g?.name || '') + !!quiet; if (sayPh.key1 === key1) return; sayPh.key1 = key1; sayPh.hidden = !aim || !!quiet; $$('.low2 .key', ui).forEach(b => { const k = b.dataset.do, on = k === aim; b.classList.toggle('aim', on); DROPS.spread(b, on, k === 'hold' ? .6 : k === 'later' ? -.6 : 0, -.6); }); if (!aim) return; if (!quiet) buzz();
-  const [i, t] = { hold: ['kp', tr('Keep')], later: ['sk', tr('Skip')], trash: ['t', tr('Delete')], put: ['dir', esc(g?.name || '')] }[aim] || []; sayPh.dataset.aim = aim; sayPh.innerHTML = `${ic(i)}<b>${t}</b>`;
+  const [i, t] = { hold: ['kp', tr('Keep')], later: ['sk', tr('Skip')], trash: ['t', tr('Delete')], put: ['dir', esc((g === spare ? S.tell?.[0] : g?.name) || '')] }[aim] || []; sayPh.dataset.aim = aim; sayPh.innerHTML = `${ic(i)}<b>${t}</b>`;
 }
 function pilePh(p) { // One by one: the file fills the width, with the next ones showing behind it
   const a = area(), i = p.oi, cx = W / 2, cy = (a.y0 + a.y1) / 2, ah = Math.max(60, a.y1 - a.y0), q = S.pull, most = l => (drawn1(l) ? 340 : 1e9); if (i == null && p.skip) return { ...away(p), a: 0 };
@@ -52,7 +52,7 @@ function onePh(p) { // One file from a folder, a search or a list
     + lowPh(S.back === 'bin' ? [key('unbin1', tr('Put back|Undo', 1), 'hm', '')] : S.back === 'left' ? [del, key('unleave1', tr('Move back to files to sort'), 'lay', '')] : [del, ...(p.g ? [key('out', tr('Remove from folder'), 'x', ''), key('folders', tr('Change folder'), 'dir', '')] : [key('lone', tr('Add to folder'), 'dir', '')])]);
 }
 function pickPh(off) { // While selecting several files
-  const v = S.view, k = (d, t, i, c = '', o = off) => key(d, t, i, c, o); return `<div class="keys low3${v === 'group' || v === 'left' ? '' : ' wide3'}" style="--n:${v === 'group' || v === 'left' ? 3 : 2}">` + (v === 'bin' ? k('unbin', tr('Put back|Undo', 1), 'hm') + k('erase', tr('Delete'), 't', 'red', off || !picked().some(able)) : k('trash', tr('Delete'), 't', 'k0') + (v === 'group' ? k('takeout', tr('Remove from folder'), 'x') : v === 'left' ? k('unleave', tr('Move back to files to sort'), 'lay') : '') + k('folders', v === 'group' ? tr('Change folder') : tr('Add to folder'), 'dir')) + '</div>';
+  const v = S.view, k = (d, t, i, c = '', o = off) => key(d, t, i, c, o); return `<div class="keys low3${v === 'group' || v === 'left' ? '' : ' wide3'}" style="--n:${v === 'group' || v === 'left' ? 3 : 2}">` + (v === 'bin' ? k('unbin', tr('Put back|Undo', 1), 'hm', '', off || S.erasing) + k('erase', S.erasing ? tr('Deleting') : tr('Delete'), 't', 'red', off || S.erasing || !picked().some(able)) : k('trash', tr('Delete'), 't', 'k0') + (v === 'group' ? k('takeout', tr('Remove from folder'), 'x') : v === 'left' ? k('unleave', tr('Move back to files to sort'), 'lay') : '') + k('folders', v === 'group' ? tr('Change folder') : tr('Add to folder'), 'dir')) + '</div>';
 }
 function sortPh(p, count, L) { // What's drawn over the sorting screen. Keep is at the left and Skip at the right, the way the file is swiped.
   const past = S.q.reduce((a, q) => a + (q.skip > 0), 0), any = groups.length || lead1();

@@ -45,7 +45,7 @@ function demoIn() { // Puts the user's files and folders away and lays out the e
   file(-9021, 'photo', 'hill 2.jpg', 30, { g: -101 }); file(-9022, 'photo', 'dune 2.jpg', 31, { g: -101 }); file(-9023, 'memo', '', 32, { b: tr('Packing list\nCharger\nUmbrella\nSunscreen'), z: 40, g: -102 });
 }
 function demoOut() { // Brings everything back as it was
-  const o = S.demo; S.demo = null; S.mixed = null; items.splice(0, items.length, ...o.items).forEach(p => { byItem.delete(p.id); touched.delete(p); }); groups.splice(0, groups.length, ...o.groups).forEach(g => { g.el.remove(); delete byId[g.id]; });
+  const o = S.demo; S.mixed = null; items.splice(0).forEach(p => { byItem.delete(p.id); touched.delete(p); }); for (const p of o.items) items.push(p); /* One by one: with very many, passing them all at once fails */ S.demo = null; groups.splice(0, groups.length, ...o.groups).forEach(g => { g.el.remove(); delete byId[g.id]; });
   groups.forEach(g => { tags.append(g.el); g.geo = g.gf = g.in = null; g.la = 0; }); Object.assign(S, { past: o.past, src: o.src, mode: o.mode }); if (o.raw) take(o.raw);
 }
 

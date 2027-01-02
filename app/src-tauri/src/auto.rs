@@ -282,7 +282,7 @@ pub fn near(keep: &Keep, ids: &[i64]) -> Result<Vec<Vec<i64>>, String> {
         let Some((path, stamp)) = keep.db.lock().unwrap().query_row("select path, mtime from file where id = ?", [id], |r| Ok((PathBuf::from(r.get::<_, String>(0)?), r.get(1)?))).optional().map_err(|e| e.to_string())? else { continue };
         let (tx, cache) = (tx.clone(), keep.cache.clone());
         keep.pool.run(move || {
-            let i = pics::small(&cache, id, stamp, &path, false).ok().and_then(|b| image::load_from_memory(&b).ok());
+            let i = pics::small(&cache, id, stamp, &path, pics::asset(&path).is_some()).ok().and_then(|b| image::load_from_memory(&b).ok());
             let _ = tx.send(i.map(|i| (id, stamp, measure(&i.into_rgb8(), true))));
         });
     }

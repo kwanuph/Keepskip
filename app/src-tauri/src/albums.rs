@@ -55,7 +55,7 @@ fn unlink(db: &Connection, folder: i64) -> Sql<()> {
 /// Brings in what was changed in the Photos app: new, renamed and deleted albums, and photos added to or removed from one. True if anything here changed.
 pub fn pull(keep: &Keep) -> Sql<bool> {
     // With only some photos allowed, iOS shows no albums at all. That doesn't mean they were deleted.
-    if !library::full() {
+    if !library::full() || library::closed() {
         return Ok(false);
     }
     let _one = ONE.lock().unwrap();

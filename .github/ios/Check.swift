@@ -405,6 +405,8 @@ final class Check: XCTestCase {
             see(length, "the length of the video")
         }
         readLibrary(tour: false)
+        press(button("Start sorting"), "Start sorting", until: exact("Keep"), "“Keep”")
+        press(button("Home"), "Home", until: button("Settings"), "Settings")
         if how == "hold" { // The card shows a still picture, and the video only plays once it's open
             press(button("Settings"), "Settings", until: button("Close"), "Close")
             reach(button("Autoplay videos"), "Autoplay videos")

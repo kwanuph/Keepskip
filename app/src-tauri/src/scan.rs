@@ -267,7 +267,7 @@ pub fn walk(root: &Path, other: &[PathBuf], want: &dyn Fn(&str) -> bool, go: &mu
 
 pub fn meta(f: &Found) -> Meta {
     if let Some(id) = pics::asset(Path::new(&f.path)) {
-        return library::facts(&id);
+        return library::facts(&[id]).pop().unwrap_or_default();
     }
     let mut m = Meta::default();
     let mut note = f.note.clone();

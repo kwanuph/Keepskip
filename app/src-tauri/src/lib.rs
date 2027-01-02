@@ -49,6 +49,8 @@ pub struct Keep {
     /// Where thumbnails are kept
     pub cache: PathBuf,
     pub pool: Pool,
+    /// What has to come from iCloud first is fetched here, so a slow connection doesn't hold up what's already on the phone
+    pub far: Pool,
     /// Files aren't deleted or moved while a folder is being read
     pub reading: Mutex<()>,
     /// How many deletes, moves and backups are waiting for a read to finish
@@ -694,44 +696,56 @@ fn reply(code: StatusCode, kind: &str, body: Vec<u8>) -> Response<Vec<u8>> {
     Response::builder().status(code).header("Content-Type", kind).header("Access-Control-Allow-Origin", PAGE).header("Cache-Control", if (code == StatusCode::OK || code == StatusCode::PARTIAL_CONTENT) && kind != "application/octet-stream" { "private, max-age=600" } else { "no-store" }).body(body).unwrap()
 }
 
-/// ks://localhost/t/id thumbnail, /c/id thumbnail only if it's already saved, so the file isn't opened while it's being deleted or moved, /v/id/size larger image (202 while still downloading), /p/id/page/size PDF page, each as pixels instead of a JPEG with ?px, /f/id audio and video, /o/id original photo
-fn serve(keep: &Keep, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+/// ks://localhost/t/id thumbnail, /c/id thumbnail only if it's already saved, so the file isn't opened while it's being deleted or moved, /v/id/size larger image (202 while still downloading), /p/id/page/size PDF page, each as pixels instead of a JPEG with ?px, /f/id audio and video (202 if it's only in iCloud, ?get downloads it, ?is only tells), /o/id original photo.
+/// Nothing if it has to be downloaded from iCloud and `far` is off.
+fn serve(keep: &Keep, req: &Request<Vec<u8>>, far: bool) -> Option<Response<Vec<u8>>> {
     let none = || reply(StatusCode::NOT_FOUND, "text/plain", Vec::new());
     let part: Vec<&str> = req.uri().path().trim_matches('/').split('/').collect();
     let num = |i: usize| part.get(i).and_then(|s| s.split('?').next()?.parse::<i64>().ok());
-    let Some(spot) = num(1).and_then(|id| find(keep, id)) else { return none() };
+    let Some(spot) = num(1).and_then(|id| find(keep, id)) else { return Some(none()) };
+    let (asset, get) = (pics::asset(&spot.path), req.uri().query() == Some("get"));
+    let cloud = if asset.is_some() { far } else { spot.cloud };
     let size = |i: usize| num(i).unwrap_or(1024).clamp(64, 4096) as u32;
     let jpg = |b: Result<Vec<u8>, Miss>| match b {
-        Ok(b) => reply(StatusCode::OK, "image/jpeg", b),
-        Err(Miss::Later) => reply(StatusCode::ACCEPTED, "text/plain", Vec::new()),
-        Err(Miss::Never) => none(),
+        Ok(b) => Some(reply(StatusCode::OK, "image/jpeg", b)),
+        Err(Miss::Later) => Some(reply(StatusCode::ACCEPTED, "text/plain", Vec::new())),
+        Err(Miss::Far) => None,
+        Err(Miss::Never) => Some(none()),
     };
     // The width, the height and the pixels, for a page that would take too long to open a JPEG itself
     let px = |i: Result<image::RgbImage, Miss>| match i {
-        Ok(i) => reply(StatusCode::OK, "application/octet-stream", pics::bare(&i)),
+        Ok(i) => Some(reply(StatusCode::OK, "application/octet-stream", pics::bare(&i))),
         Err(e) => jpg(Err(e)),
     };
-    let bare = req.uri().query() == Some("px");
+    let bare = req.uri().query().is_some_and(|q| q.starts_with("px")); // What follows is when the photo was last edited, so an older picture of it isn't used
     match part[0] {
-        "t" if bare && num(1).unwrap() > 0 => px(pics::small(&keep.cache, num(1).unwrap(), spot.mtime, &spot.path, spot.cloud).and_then(|b| pics::open(&b).ok_or(Miss::Never))),
+        "t" if bare && num(1).unwrap() > 0 => px(pics::small(&keep.cache, num(1).unwrap(), spot.mtime, &spot.path, cloud).and_then(|b| pics::open(&b).ok_or(Miss::Never))),
         "c" if bare => px(pics::saved(&keep.cache, num(1).unwrap(), spot.mtime).and_then(|b| pics::open(&b)).ok_or(Miss::Never)),
-        "v" if bare => px(pics::view(&spot.path, size(2), spot.cloud)),
+        "v" if bare => px(pics::view(&spot.path, size(2), cloud)),
         "p" if bare && !spot.cloud => px(os::page(&spot.path, num(2).unwrap_or(0) as u32, size(3)).ok_or(Miss::Never)),
-        "t" if num(1).unwrap() > 0 => jpg(pics::small(&keep.cache, num(1).unwrap(), spot.mtime, &spot.path, spot.cloud)),
-        "c" => pics::saved(&keep.cache, num(1).unwrap(), spot.mtime).map_or_else(none, |b| reply(StatusCode::OK, "image/jpeg", b)),
-        "v" => jpg(pics::view(&spot.path, size(2), spot.cloud).and_then(|i| pics::jpeg(&i, 88).ok_or(Miss::Never))),
+        "t" if num(1).unwrap() > 0 => jpg(pics::small(&keep.cache, num(1).unwrap(), spot.mtime, &spot.path, cloud)),
+        "c" => pics::saved(&keep.cache, num(1).unwrap(), spot.mtime).map_or_else(|| Some(none()), |b| Some(reply(StatusCode::OK, "image/jpeg", b))),
+        "v" => jpg(pics::view(&spot.path, size(2), cloud).and_then(|i| pics::jpeg(&i, 88).ok_or(Miss::Never))),
         "p" if !spot.cloud => jpg(os::page(&spot.path, num(2).unwrap_or(0) as u32, size(3)).and_then(|i| pics::jpeg(&i, 88)).ok_or(Miss::Never)),
         // Photos in a phone's library have no file to send as it is
-        "o" if pics::asset(&spot.path).is_some() => jpg(pics::view(&spot.path, 4096, false).and_then(|i| pics::jpeg(&i, 92).ok_or(Miss::Never))),
-        "o" if !spot.cloud => raw(&spot.path).unwrap_or_else(none),
+        "o" if asset.is_some() => jpg(pics::view(&spot.path, 4096, cloud).and_then(|i| pics::jpeg(&i, 92).ok_or(Miss::Never))),
+        "o" if !spot.cloud => Some(raw(&spot.path).unwrap_or_else(none)),
         // Cloud-only files are read only after the user presses download and play
-        "f" if !spot.cloud || req.uri().query() == Some("get") => match pics::asset(&spot.path) {
-            Some(id) => library::movie(&id),
-            None => Some(spot.path),
+        "f" if !spot.cloud || get => {
+            let path = match asset {
+                Some(id) => match library::movie(&id, spot.mtime, far) {
+                    Err(Miss::Far) if !get => return Some(reply(StatusCode::ACCEPTED, "text/plain", Vec::new())),
+                    Err(e) => return jpg(Err(e)),
+                    Ok(p) => p,
+                },
+                None => spot.path,
+            };
+            if req.uri().query() == Some("is") {
+                return Some(reply(StatusCode::OK, "text/plain", Vec::new()));
+            }
+            Some(stream(&path, req).unwrap_or_else(none))
         }
-        .and_then(|p| stream(&p, req))
-        .unwrap_or_else(none),
-        _ => none(),
+        _ => Some(none()),
     }
 }
 
@@ -1070,7 +1084,14 @@ pub fn run() {
     app.plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol("ks", |ctx, req, to| {
             let app = ctx.app_handle().clone();
-            app.state::<Keep>().pool.clone().run(move || to.respond(serve(&app.state::<Keep>(), &req)));
+            app.state::<Keep>().pool.clone().run(move || match serve(&app.state::<Keep>(), &req, false) {
+                Some(r) => to.respond(r),
+                None => app.state::<Keep>().far.clone().run(move || {
+                    if let Some(r) = serve(&app.state::<Keep>(), &req, true) {
+                        to.respond(r);
+                    }
+                }),
+            });
         })
         .setup(|app| {
             let own = own();
@@ -1085,7 +1106,7 @@ pub fn run() {
                 db
             };
             files::recover(&db, &cache)?;
-            app.manage(Keep { db: Mutex::new(db), cache, pool: Pool::fit(), reading: Mutex::new(()), wait: Default::default(), stop: AtomicBool::new(false), halt: AtomicBool::new(false), look: Default::default(), nobin: Default::default(), glance: Default::default() });
+            app.manage(Keep { db: Mutex::new(db), cache, pool: Pool::fit(), far: Pool::new(if cfg!(target_os = "ios") { 6 } else { 0 }), reading: Mutex::new(()), wait: Default::default(), stop: AtomicBool::new(false), halt: AtomicBool::new(false), look: Default::default(), nobin: Default::default(), glance: Default::default() });
             window(app)?;
             let app = app.handle().clone();
             std::thread::spawn(move || {
