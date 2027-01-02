@@ -305,11 +305,16 @@ final class Check: XCTestCase {
     func test5Taps() {
         let settings = button("Settings"), close = button("Close"), low = button("To delete", "Continue sorting", "Start sorting")
         var lost: [String] = [], all = 0
-        func tap(_ e: XCUIElement, _ what: String, after: UInt32, _ worked: () -> Bool) {
+        func appear(_ e: XCUIElement, _ what: String) { // Waiting the usual way only looks once a second
+            let from = Date()
+            while !e.exists, Date().timeIntervalSince(from) < 180 { usleep(20_000) }
+            see(e, what, within: 1)
+        }
+        func tap(_ e: XCUIElement, _ what: String, after: UInt32, at: CGVector? = nil, _ worked: () -> Bool) {
             app.launch()
-            see(e, what, within: 180)
+            appear(e, what)
             usleep(after * 1000)
-            e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            if let at { app.coordinate(withNormalizedOffset: .zero).withOffset(at).tap() } else { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
             all += 1
             if worked() { return }
             lost.append("\(what) after \(after) ms")
@@ -322,13 +327,15 @@ final class Check: XCTestCase {
         see(settings, "Settings", within: 180)
         if low.waitForExistence(timeout: 5) {
             print("== The button at the bottom is first at \((0..<8).map { _ in Int(low.frame.midY) }), \(Int(low.frame.height)) tall")
-            for after: UInt32 in [0, 0, 0, 0, 200, 400] {
-                tap(low, "the button at the bottom", after: after) {
-                    let from = Date()
-                    while settings.exists, Date().timeIntervalSince(from) < 30 { usleep(300_000) }
-                    return !settings.exists
-                }
+            let there = CGVector(dx: low.frame.midX, dy: low.frame.midY)
+            func gone() -> Bool {
+                let from = Date()
+                while settings.exists, Date().timeIntervalSince(from) < 30 { usleep(300_000) }
+                return !settings.exists
             }
+            for after: UInt32 in [0, 0, 200] { tap(low, "the button at the bottom", after: after, gone) }
+            // Finding the button again takes the test half a second. Without that, the tap comes while the button is still sliding up, and while the page is at its busiest.
+            for after: UInt32 in [0, 0, 100, 200, 300, 450, 600, 750, 900, 1100, 1300] { tap(low, "the place of the button at the bottom", after: after, at: there, gone) }
         }
         print("== Taps right after the start: \(all - lost.count) of \(all) counted")
         XCTAssertTrue(lost.isEmpty, "These taps got lost: \(lost)")

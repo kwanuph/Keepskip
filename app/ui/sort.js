@@ -20,16 +20,20 @@ addEventListener('pointerdown', e => { if (!e.target.closest?.('button')) return
 addEventListener('pointerup', e => { if (!grip) return; clearTimeout(grip.t); grip.t = setTimeout(letGo, e.pointerType === 'mouse' ? 60 : 1000); }, true); addEventListener('pointercancel', letGo, true);
 addEventListener('click', () => { const g = grip; grip = null; if (g) { clearTimeout(g.t); if (g.due.size) setTimeout(() => g.due.forEach(fn => fn())); } }, true); // The button does its work first
 // iOS drops a tap when anything that can be pressed appears during it, because on the web that's often a menu that opened on hover. Folder names are buttons that fade in all the time. So a touch is turned into a click here, as soon as the finger lifts.
-let tap1 = null, rolled = [null, -1e4]; const types1 = 'input, textarea, select, label, a';
-addEventListener('scroll', e => { rolled = [e.target, performance.now()]; if (tap1 && e.target.contains(tap1.on)) tap1 = null; }, true);
-addEventListener('touchstart', e => { const t = e.changedTouches[0]; tap1 = e.touches.length > 1 || performance.now() - rolled[1] < 80 && rolled[0].contains(e.target) || e.target.closest(types1) ? null : { on: e.target, x: t.clientX, y: t.clientY }; }, { capture: true, passive: true }); // A touch that stops a moving list isn't a tap
+let tap1 = null, rolled = [null, -1e4], sent1 = null; const types1 = 'input, textarea, select, label, a';
+addEventListener('scroll', e => { if (e.target === document) return; /* Lists scroll, the page itself never does */ rolled = [e.target, performance.now()]; if (tap1 && e.target.contains(tap1.on)) tap1 = null; }, true);
+addEventListener('touchstart', e => { const t = e.changedTouches[0]; tap1 = e.touches.length > 1 || performance.now() - rolled[1] < 80 && rolled[0].contains(e.target) || e.target.closest(types1) ? null : { on: e.target, x: t.clientX, y: t.clientY, b: same1(e.target.closest('button')), at: where3() }; if (tap1) tap1.on.addEventListener('touchend', x => { if (!x.currentTarget.isConnected) lifted(x); }, { once: true, passive: false }); }, { capture: true, passive: true }); // A touch that stops a moving list isn't a tap. If the button is taken out during the tap, only the button itself hears of the release.
 addEventListener('touchcancel', () => { tap1 = null; }, true);
-addEventListener('touchend', e => {
-  const d = tap1, t = e.changedTouches[0], x = t.clientX, y = t.clientY; tap1 = null; if (!d || e.defaultPrevented || !e.cancelable || e.touches.length || !d.on.isConnected) return;
-  const b = d.on.closest('button'), r = b?.getBoundingClientRect(); if (r ? x < r.left - 8 || x > r.right + 8 || y < r.top - 8 || y > r.bottom + 8 : Math.hypot(x - d.x, y - d.y) > 10) return;
-  e.preventDefault(); const a = document.activeElement; if (a?.matches('input, textarea')) a.blur(); // As the browser does
+const same1 = b => b?.dataset.do && JSON.stringify({ ...b.dataset }); // Tells whether a button that was drawn again is still the same one
+function lifted(e) {
+  const d = tap1, t = e.changedTouches[0], x = t.clientX, y = t.clientY, far = d && Math.hypot(x - d.x, y - d.y) > 10; tap1 = null; if (!d || e.defaultPrevented || e.touches.length || !e.cancelable && far) return;
+  let b = d.on.closest('button'); if (!d.on.isConnected && !b?.isConnected) { b = document.elementFromPoint(x, y)?.closest('button'); if (!b || !d.b || same1(b) !== d.b || where3().some((v, i) => v !== d.at[i])) return; }
+  const r = b?.getBoundingClientRect(); if (r ? x < r.left - 8 || x > r.right + 8 || y < r.top - 8 || y > r.bottom + 8 : far) return;
+  if (e.cancelable) e.preventDefault(); else sent1 = [performance.now(), x, y]; const a = document.activeElement; if (a?.matches('input, textarea')) a.blur(); // As the browser does
   (b || d.on).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1, clientX: x, clientY: y }));
-}, { passive: false });
+}
+addEventListener('touchend', lifted, { passive: false });
+addEventListener('click', e => { const s = sent1; if (!s || !e.isTrusted) return; sent1 = null; if (performance.now() - s[0] < 700 && Math.hypot(e.clientX - s[1], e.clientY - s[2]) < 24) { e.stopImmediatePropagation(); e.preventDefault(); } }, true); // The browser's own click for a tap that already counted
 function draw() {
   if (afterPress(draw)) return;
   const v = S.view, ks = $('.kinds > div', ui)?.scrollLeft || 0, p = v === 'sort' ? S.p : v === 'one' ? S.list[S.i] : null, n = v === 'sort' ? S.q.reduce((a, p) => a + !p.skip, 0) : S.n; noMenu(); if (S.many && (!spread() || v === 'one')) { S.many = false; if (v !== 'sort') S.sel = new Set(); } stage.dataset.view = v; let h = ''; const count = reel(n, num); untip();
