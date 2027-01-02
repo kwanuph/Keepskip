@@ -1678,6 +1678,13 @@ FunctionEnd
     Call CreateOrUpdateStartMenuShortcut
     ${IfThen} $ksDesk = 1 ${|} Call CreateOrUpdateDesktopShortcut ${|}
   ${EndIf}
+
+  ; The name Windows puts on the app's notifications. Otherwise only the Start menu shortcut has it, and without that Windows shows the app's ID
+  WriteRegStr HKCU "Software\Classes\AppUserModelId\${BUNDLEID}" "DisplayName" "${PRODUCTNAME}"
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\${BUNDLEID}"
 !macroend
 
 ; ---------------------------------------------------------------- Pages

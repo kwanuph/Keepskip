@@ -52,6 +52,7 @@ jobs:
             $e = Get-Entry; if (-not $e) { throw 'It is not in the list of installed apps' }
             "Installed $($e.DisplayVersion) in $($e.InstallLocation)"
           }
+          function Get-Name { (Get-ItemProperty HKCU:\Software\Classes\AppUserModelId\co.antimeridian.keepskip -ErrorAction SilentlyContinue).DisplayName } # What Windows calls the app in notifications
           function Press($key) { [Windows.Forms.SendKeys]::SendWait($key); Start-Sleep 1 }
           function Wait-For($what, $test) { for ($i = 0; $i -lt 60; $i++) { if (& $test) { return }; Start-Sleep 1 }; Save-Screen stuck; throw "Waited a minute for this: $what" }
           function Open-App($name) {
@@ -71,13 +72,14 @@ jobs:
           Press '{ESC}'; if (-not $p.WaitForExit(10000)) { throw 'The setup window did not close' }; if ($p.ExitCode) { throw "Setup ended with $($p.ExitCode)" }
           "Installed $((Get-Entry).DisplayVersion)"; 'After installing over it:'; $after = Get-Data; $after
           if (Compare-Object @($before) @($after)) { throw 'Installing over the old version changed what it had saved' }
+          if ((Get-Name) -ne 'Keepskip') { throw "Windows would call the app '$(Get-Name)' in notifications" }
           Open-App new
           $e = Get-Entry; $where = $e.InstallLocation.Trim('"'); $kept = Get-Data; Start-Process $e.UninstallString.Trim('"'); Start-Sleep 8; Save-Screen remove-1-ready
           Press '{ENTER}'; Wait-For 'the app to be removed' { -not (Get-Entry) -and -not (Test-Path $where) }; Start-Sleep 4; Save-Screen remove-2-done; Press '{ENTER}'
           if (Compare-Object @($kept) @(Get-Data)) { throw 'Removing the app also removed what it had saved' }
           # And once more without a window
           Install-App (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName; Start-Process (Get-Entry).UninstallString.Trim('"') /S -Wait; Start-Sleep 5
-          if (Get-Entry) { throw 'It is still in the list of installed apps' }; if (Test-Path "$where/keepskip.exe") { throw "The app is still in $where" }
+          if (Get-Name) { throw 'Its name for notifications is still there' }; if (Get-Entry) { throw 'It is still in the list of installed apps' }; if (Test-Path "$where/keepskip.exe") { throw "The app is still in $where" }
           'Removed'
       - uses: actions/upload-artifact@v4
         if: always()
