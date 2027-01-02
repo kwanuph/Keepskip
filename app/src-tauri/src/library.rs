@@ -37,8 +37,18 @@ pub fn full() -> bool {
     status() == PHAuthorizationStatus::Authorized
 }
 
+/// What the user has allowed: nothing decided yet, all photos, only some or none
+pub fn leave() -> &'static str {
+    match status() {
+        PHAuthorizationStatus::NotDetermined => "ask",
+        PHAuthorizationStatus::Authorized => "all",
+        PHAuthorizationStatus::Limited => "some",
+        _ => "no",
+    }
+}
+
 /// The first time, iOS asks for permission and this waits for the answer
-fn ask() -> bool {
+pub fn ask() -> bool {
     if status() != PHAuthorizationStatus::NotDetermined {
         return allowed();
     }

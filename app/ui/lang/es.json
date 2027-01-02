@@ -531,5 +531,21 @@
  "Other apps can’t open Apple Notes. Add the folder of a notes app that saves files, such as Obsidian.": "Otras apps no pueden abrir Notas de Apple. Añade la carpeta de una app que guarde las notas como archivos, como Obsidian.",
  "Can be restored from Recently Deleted in the Files app": "Se puede recuperar desde Eliminado en la app Archivos",
  "This folder has no Recently Deleted, so files can’t be restored": "Esta carpeta no tiene Eliminado, así que los archivos no se pueden recuperar",
- "Resets language, appearance and sorting options": "Restablece el idioma, la apariencia y las opciones de orden"
+ "Resets language, appearance and sorting options": "Restablece el idioma, la apariencia y las opciones de orden",
+ "For files you can’t decide on yet. They come back after the rest are sorted.": "Para los archivos que aún no sabes qué hacer. Vuelven cuando el resto esté organizado.",
+ "Swipe the picture left, or tap Keep": "Desliza la imagen a la izquierda o toca Apartar",
+ "Tap Kept at the top": "Toca Apartados, arriba",
+ "Swipe the picture right, or tap Skip": "Desliza la imagen a la derecha o toca Saltar",
+ "The file goes into the folder you choose. Folders are saved as albums in the Photos app.": "El archivo va a la carpeta que elijas. Las carpetas se guardan como álbumes en la app Fotos.",
+ "Swipe the picture down, or tap the folder": "Desliza la imagen hacia abajo o toca la carpeta",
+ "Shows every folder. You can make a new one here too.": "Muestra todas las carpetas. Aquí también puedes crear una nueva.",
+ "Swipe the picture up, or tap Delete": "Desliza la imagen hacia arriba o toca Eliminar",
+ "Files are deleted only when you press this button. Deleted photos stay in Recently Deleted in the Photos app for 30 days.": "Los archivos solo se eliminan cuando pulsas este botón. Las fotos eliminadas permanecen 30 días en Eliminado, en la app Fotos.",
+ "Access to your photos": "Acceso a tus fotos",
+ "No access to your photos": "Sin acceso a tus fotos",
+ "Keepskip needs access to your photo library to load your photos and videos. If you allow all of them, the folders you make are saved as albums in the Photos app.": "Keepskip necesita acceso a tu fototeca para cargar tus fotos y vídeos. Si permites todas, las carpetas que crees se guardan como álbumes en la app Fotos.",
+ "Continue": "Continuar",
+ "Tap Undo": "Toca Deshacer",
+ "Tap the home button": "Toca Inicio",
+ "Tap Delete": "Toca Eliminar"
 }

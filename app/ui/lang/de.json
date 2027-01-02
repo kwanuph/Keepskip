@@ -531,5 +531,21 @@
  "Other apps can’t open Apple Notes. Add the folder of a notes app that saves files, such as Obsidian.": "Andere Apps können Apple Notizen nicht öffnen. Füge den Ordner einer App hinzu, die Notizen als Dateien sichert, etwa Obsidian.",
  "Can be restored from Recently Deleted in the Files app": "Kann in der App „Dateien“ unter „Zuletzt gelöscht“ wiederhergestellt werden",
  "This folder has no Recently Deleted, so files can’t be restored": "Dieser Ordner hat kein „Zuletzt gelöscht“, Dateien lassen sich nicht wiederherstellen",
- "Resets language, appearance and sorting options": "Setzt Sprache, Darstellung und Sortieroptionen zurück"
+ "Resets language, appearance and sorting options": "Setzt Sprache, Darstellung und Sortieroptionen zurück",
+ "For files you can’t decide on yet. They come back after the rest are sorted.": "Für Dateien, bei denen du noch unsicher bist. Sie kommen wieder, wenn der Rest sortiert ist.",
+ "Swipe the picture left, or tap Keep": "Wisch das Bild nach links oder tipp auf Merken",
+ "Tap Kept at the top": "Tipp oben auf Gemerkt",
+ "Swipe the picture right, or tap Skip": "Wisch das Bild nach rechts oder tipp auf Weiter",
+ "The file goes into the folder you choose. Folders are saved as albums in the Photos app.": "Die Datei kommt in den gewählten Ordner. Ordner werden als Alben in der App „Fotos“ gesichert.",
+ "Swipe the picture down, or tap the folder": "Wisch das Bild nach unten oder tipp auf den Ordner",
+ "Shows every folder. You can make a new one here too.": "Zeigt alle Ordner. Hier kannst du auch einen neuen anlegen.",
+ "Swipe the picture up, or tap Delete": "Wisch das Bild nach oben oder tipp auf Löschen",
+ "Files are deleted only when you press this button. Deleted photos stay in Recently Deleted in the Photos app for 30 days.": "Erst wenn du auf diese Taste tippst, werden die Dateien gelöscht. Gelöschte Fotos bleiben 30 Tage in der App „Fotos“ unter „Zuletzt gelöscht“.",
+ "Access to your photos": "Zugriff auf deine Fotos",
+ "No access to your photos": "Kein Zugriff auf deine Fotos",
+ "Keepskip needs access to your photo library to load your photos and videos. If you allow all of them, the folders you make are saved as albums in the Photos app.": "Keepskip braucht Zugriff auf deine Fotomediathek, um deine Fotos und Videos zu laden. Wenn du alle erlaubst, werden deine Ordner als Alben in der App „Fotos“ gesichert.",
+ "Continue": "Fortfahren",
+ "Tap Undo": "Tipp auf Rückgängig",
+ "Tap the home button": "Tipp auf Startseite",
+ "Tap Delete": "Tipp auf Löschen"
 }

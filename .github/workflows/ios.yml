@@ -1,4 +1,4 @@
-# Builds the iPhone app and tries it in a simulator on a GitHub Mac: loads photos, sorts them with swipes, plays a video, makes and deletes folders, deletes two photos and sorts the rest automatically.
+# Builds the iPhone app and tries it in a simulator on a GitHub Mac: starts it, allows the photos, goes through the tutorial, loads photos, sorts them with swipes, plays a video, makes and deletes folders, deletes two photos and sorts the rest automatically.
 # Also runs the tests on the Mac, which shares code with the iPhone. Nothing is signed or sent to Apple.
 name: ios
 on:
@@ -110,8 +110,8 @@ jobs:
           n=0; for f in "$m"/*; do n=$((n+1)); for try in 1 2 3; do xcrun simctl addmedia "$id" "$f" || true; for w in $(seq 10); do [ "$(have)" -ge $n ] && break 2; sleep 2; done; echo "$(basename "$f") isn't in the library yet (try $try)"; done; done
           echo "In the library: $(have) of $n files"; [ "$(have)" -ge "$n" ]
           tar -xzf "$RUNNER_TEMP/app.tgz" -C "$RUNNER_TEMP"; xcrun simctl install "$id" "$RUNNER_TEMP/Keepskip.app"
-          # The first start can take longer than the test waits
-          xcrun simctl launch "$id" co.antimeridian.keepskip; sleep 45; xcrun simctl io "$id" screenshot "$s/0_00_first.png"; xcrun simctl terminate "$id" co.antimeridian.keepskip || true; sleep 4; xcrun simctl io "$id" screenshot "$s/0_01_icon.png"
+          # The launch screen, and what comes after it. The first start can take longer than the test waits.
+          xcrun simctl launch "$id" co.antimeridian.keepskip; for i in $(seq 10 29); do xcrun simctl io "$id" screenshot "$s/0_l$i.png" 2>/dev/null || true; done; sleep 30; xcrun simctl io "$id" screenshot "$s/0_00_first.png"; xcrun simctl terminate "$id" co.antimeridian.keepskip || true; sleep 4; xcrun simctl io "$id" screenshot "$s/0_01_icon.png"
       - name: Load, sort and delete with real touches
         id: touch
         timeout-minutes: 30

@@ -4,7 +4,7 @@ let PH = false; const SAFE = { t: 0, b: 0 }; // SAFE: room taken by the clock an
 const LOW = 56, lowTop = () => H - SAFE.b - 6 - LOW, FW = 74, rowEnd = () => lowTop() - 56; // LOW: the buttons at the bottom. FW: width of a folder above them. rowEnd: where folders stand, with room for their names
 function phoned() {
   PH = W < 600; stage.classList.toggle('mob', PH); document.documentElement.classList.toggle('phone', PH); if (!PH) return; const s = getComputedStyle(stage), px = k => parseFloat(s.getPropertyValue(k)) || 0; SAFE.t = Math.max(px('--st'), 16); SAFE.b = Math.max(px('--sb'), 8);
-  stage.style.setProperty('--t', SAFE.t + 'px'); stage.style.setProperty('--b', SAFE.b + 'px');
+  stage.style.setProperty('--t', SAFE.t + 'px'); stage.style.setProperty('--b', SAFE.b + 'px'); stage.style.setProperty('--ry', H - rowEnd() + 'px');
 }
 function seatsPh() { // Home: files on the desk, then one row of folders that scrolls sideways, then the count and the start button
   const y0 = SAFE.t + 62, y1 = H - SAFE.b - (S.n ? 140 : 96) - ((S.n ? S.nb && S.nl : S.nb || S.nl) ? 44 : 0); S.hmax = {}; S.nms = {}; S.big = null; S.pit = { read: [W, y0, H - SAFE.b - 24] };
@@ -16,7 +16,7 @@ function seatsPh() { // Home: files on the desk, then one row of folders that sc
 function standPh() { // First run: the three slabs share the room above the bar, and loaded files stay above the card
   const e = $('.flow', ui), y0 = SAFE.t + 58; if (e) S.pit.read[2] = H - SAFE.b - e.offsetHeight - 10; const L = flags.filter(seen), n = L.length, h = H - y0 - SAFE.b - 24 - ($('.tub', ui)?.offsetHeight || 88); if (!n) return;
   let b = { k: 0 }; for (let c = n > 3 ? 2 : 1; c <= n; c++) { const r = Math.ceil(n / c), k = Math.min(.42, (W - 40) / c / 800, h / r / 660); if (k > b.k) b = { k, c, r }; }
-  const { k, c, r } = b, dy = h / r; L.forEach((m, i) => { const a = Math.floor(i / c), q = Math.min(c, n - a * c); m.to = [(i % c - (q - 1) / 2) * (W - 24) / c + W / 2, y0 + h / 2 + (a - (r - 1) / 2) * dy - 88 * k, k]; });
+  const { k, c, r } = b, dy = Math.min(h / r, k * 1020); L.forEach((m, i) => { const a = Math.floor(i / c), q = Math.min(c, n - a * c); m.to = [(i % c - (q - 1) / 2) * (W - 24) / c + W / 2, y0 + h / 2 + (a - (r - 1) / 2) * dy - 88 * k, k]; });
 }
 const huntPh = () => { const y0 = SAFE.t + 62, y1 = H - SAFE.b - 236; return [W / 2, (y0 + y1) / 2 - 62, Math.min(.6, (y1 - y0) / 560)]; }; // Loading: the middle and size of the scene above the card
 function shelfPh(dt) { // One row of folders while sorting, the same ones as on the home screen: the suggested one first, then the rest in order. Centered while they fit, and scrolls sideways when they don't.
@@ -28,19 +28,20 @@ function shelfPh(dt) { // One row of folders while sorting, the same ones as on 
   cases().forEach((g, i) => { g.i = i; const v = to.get(g); if (!v) { g.bw = null; return; } const e = g.bw == null || !slow ? 1 : k; for (const f in v) g[f] = mix(g[f] ?? v[f], v[f], e); }); S.dk = H - y + FW * .87 + 2; S.snap = false;
 }
 function aimPh() { // What letting go right now would do: hold, later, trash or put
-  const q = S.pull; if (!q || S.view !== 'sort') return ''; if (S.drop) return typeof S.drop === 'string' ? S.drop : 'put'; const x = Math.abs(q.dx), y = Math.abs(q.dy);
-  return y > x ? (q.dy < -84 ? 'trash' : q.dy > 84 && S.g ? 'put' : '') : x > W * .22 ? (q.dx < 0 ? 'hold' : 'later') : '';
+  const q = S.pull; if (!q || S.view !== 'sort') return ''; if (S.drop) return typeof S.drop === 'string' ? S.drop : 'put'; const g = S.g || S.tour, x = Math.abs(q.dx), y = Math.abs(q.dy);
+  return y > x ? (q.dy < -84 ? 'trash' : q.dy > 84 && g ? 'put' : '') : x > W * .22 ? (q.dx < 0 ? 'hold' : 'later') : '';
 }
-const holdPh = q => PH && S.view === 'sort' && S.mode === 'one' && !S.burst && !S.tour && !!S.q[0] && q.y > SAFE.t + 56 && q.y < H - dock() - 6; // A swipe anywhere on the photo's part of the screen moves the current file, even while the last one is still flying off
-const flung = (x, y, vx, vy) => (Math.hypot(vx, vy) < .45 || Math.hypot(x, y) < 28 ? '' : Math.abs(vy) > Math.abs(vx) ? (vy < 0 ? 'trash' : S.g ? 'put' : '') : vx < 0 ? 'hold' : 'later'); // A quick flick counts even when it's short
+const holdPh = q => PH && S.view === 'sort' && S.mode === 'one' && !S.burst && !!S.q[0] && q.y > SAFE.t + 56 && q.y < H - dock() - 6; // A swipe anywhere on the photo's part of the screen moves the current file, even while the last one is still flying off
+const flung = (x, y, vx, vy) => (Math.hypot(vx, vy) < .45 || Math.hypot(x, y) < 28 ? '' : Math.abs(vy) > Math.abs(vx) ? (vy < 0 ? 'trash' : S.g || S.tour ? 'put' : '') : vx < 0 ? 'hold' : 'later'); // A quick flick counts even when it's short
 const sayPh = Object.assign(document.createElement('div'), { className: 'aim1', hidden: true }); tags.before(sayPh);
-function tellPh(aim) { // Shows the outcome at the top of the screen, away from the finger, while the file is held
-  const g = aim === 'put' ? (S.drop && typeof S.drop !== 'string' ? S.drop : S.g) : null, key1 = aim && aim + (g?.name || ''); if (sayPh.key1 === key1) return; sayPh.key1 = key1; sayPh.hidden = !aim; $$('.low2 .key', ui).forEach(b => b.classList.toggle('aim', b.dataset.do === aim)); if (!aim) return;
+function tellPh(aim, quiet) { // Shows the outcome at the top of the screen, away from the finger, while the file is held. quiet: only marks the button, for the tutorial
+  const g = aim === 'put' ? (S.drop && typeof S.drop !== 'string' ? S.drop : S.tour ? box1() : S.g) : null, key1 = aim && aim + (g?.name || '') + !!quiet; if (sayPh.key1 === key1) return; sayPh.key1 = key1; sayPh.hidden = !aim || !!quiet; $$('.low2 .key', ui).forEach(b => b.classList.toggle('aim', b.dataset.do === aim)); if (!aim) return;
   const [i, t] = { hold: ['kp', tr('Keep')], later: ['sk', tr('Skip')], trash: ['t', tr('Delete')], put: ['dir', esc(g?.name || '')] }[aim] || []; sayPh.dataset.aim = aim; sayPh.innerHTML = `${ic(i)}<b>${t}</b>`;
 }
 function pilePh(p) { // One by one: the file fills the width, with the next ones showing behind it
   const a = area(), i = p.oi, cx = W / 2, cy = (a.y0 + a.y1) / 2, ah = Math.max(60, a.y1 - a.y0), q = S.pull, most = l => (drawn1(l) ? 340 : 1e9); if (i == null && p.skip) return { ...away(p), a: 0 };
   const [lw, lh] = fit(p.asp, W - 32, ah, most(p)); if (i || i == null) { const f = S.q[0], [fw, fh] = f ? fit(f.asp, W - 32, ah, most(f)) : [lw, lh], [w, h] = fit(p.asp, fw * .97, fh * 1.02), d = i === 2 ? -1 : 1; return flat(cx + d * 9, cy - 4, w, h, d * (i === 2 ? .05 : .042), { r: 16, s: .24, sb: 20, sy: 10, o: 50 - (i || 9), a: i === 1 || i === 2 ? 1 : 0, ac: 1, th: 7 }); }
+  if (!q) { const sw = sway(), [mx, my] = sw && PULLS2[step1()] || [0, 0]; if (sw) return flat(cx + mx * sw, cy + my * sw, lw, lh, mx * sw / W * .2, { r: 18, s: .36, sb: 34, sy: 20, o: 1e8, ac: 1, th: 8 }); }
   if (!q) return flat(cx, cy, lw, lh, 0, { r: 18, s: .34, sb: 30, sy: 18, o: 60, ac: 1, th: 8 });
   const d = soft(40, 200, q.dy), [hw, hh] = fit(p.asp, 132, 132), nr = S.near || 0, s = 1 - nr * .3; return flat(mix(cx + q.dx, q.x, d), mix(cy + q.dy, q.y - hh * s * .5 - 26 * nr, d), mix(lw, hw * s, d), mix(lh, hh * s, d), clamp(q.dx / W, -1, 1) * .2 * (1 - d), { r: mix(18, 12, d), s: .36, sb: 34, sy: 20, o: 1e8, ac: 1, th: 8 });
 }

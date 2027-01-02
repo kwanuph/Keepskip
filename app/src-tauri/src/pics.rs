@@ -76,6 +76,21 @@ pub fn jpeg(i: &RgbImage, q: u8) -> Option<Vec<u8>> {
     Some(b)
 }
 
+/// The width and height in four bytes each, then red, green, blue and 255 for every pixel
+pub fn bare(i: &RgbImage) -> Vec<u8> {
+    let mut b = Vec::with_capacity(8 + i.len() / 3 * 4);
+    b.extend(i.width().to_le_bytes());
+    b.extend(i.height().to_le_bytes());
+    for p in i.as_raw().chunks_exact(3) {
+        b.extend([p[0], p[1], p[2], 255]);
+    }
+    b
+}
+
+pub fn open(jpeg: &[u8]) -> Option<RgbImage> {
+    Some(image::load_from_memory_with_format(jpeg, ImageFormat::Jpeg).ok()?.into_rgb8())
+}
+
 /// Images the app decodes itself
 fn decode(path: &Path, size: u32) -> Option<RgbImage> {
     let r = ImageReader::open(path).ok()?.with_guessed_format().ok()?;

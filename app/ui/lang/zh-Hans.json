@@ -531,5 +531,21 @@
  "Other apps can’t open Apple Notes. Add the folder of a notes app that saves files, such as Obsidian.": "其他 App 无法打开 iPhone 的“备忘录”。请添加以文件保存笔记的 App 的文件夹，例如 Obsidian。",
  "Can be restored from Recently Deleted in the Files app": "可从“文件”App 的“最近删除”中恢复",
  "This folder has no Recently Deleted, so files can’t be restored": "此文件夹没有“最近删除”，文件无法恢复",
- "Resets language, appearance and sorting options": "将语言、外观和整理设置恢复为默认值"
+ "Resets language, appearance and sorting options": "将语言、外观和整理设置恢复为默认值",
+ "For files you can’t decide on yet. They come back after the rest are sorted.": "把一时难以决定的文件另外放着。其余文件整理完后会再次出现。",
+ "Swipe the picture left, or tap Keep": "向左滑动图片，或轻点“暂留”",
+ "Tap Kept at the top": "轻点上方的“暂留 1”",
+ "Swipe the picture right, or tap Skip": "向右滑动图片，或轻点“跳过”",
+ "The file goes into the folder you choose. Folders are saved as albums in the Photos app.": "文件会放入你选择的文件夹。文件夹会作为相簿保存到“照片”App。",
+ "Swipe the picture down, or tap the folder": "向下滑动图片，或轻点文件夹",
+ "Shows every folder. You can make a new one here too.": "显示所有文件夹，也可以在这里新建文件夹。",
+ "Swipe the picture up, or tap Delete": "向上滑动图片，或轻点“删除”",
+ "Files are deleted only when you press this button. Deleted photos stay in Recently Deleted in the Photos app for 30 days.": "按下此按钮后，文件才会被删除。删除的照片会在“照片”App 的“最近删除”中保留 30 天。",
+ "Access to your photos": "照片访问权限",
+ "No access to your photos": "没有照片访问权限",
+ "Keepskip needs access to your photo library to load your photos and videos. If you allow all of them, the folders you make are saved as albums in the Photos app.": "要载入照片和视频，需要允许访问照片图库。如果允许访问所有照片，你创建的文件夹会作为相簿保存到“照片”App。",
+ "Continue": "继续",
+ "Tap Undo": "轻点“撤销”",
+ "Tap the home button": "轻点“主页”按钮",
+ "Tap Delete": "轻点“删除”按钮"
 }

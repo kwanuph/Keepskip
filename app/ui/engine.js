@@ -7,8 +7,8 @@ const Q = {
   slerp(a, b, t) { let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], s = 1; if (d < 0) { d = -d; s = -1; } let u = 1 - t, v = t; if (d < .9995) { const o = Math.acos(d), k = Math.sin(o); u = Math.sin((1 - t) * o) / k; v = Math.sin(t * o) / k; } const r = [0, 1, 2, 3].map(i => a[i] * u + b[i] * v * s), l = Math.hypot(...r); return r.map(k => k / l); },
 };
 function Engine(seen, count) {
-  // On a Mac, draw on a separate canvas and copy each frame to the visible one. macOS 26 doesn't put a WebGL canvas on screen here, though it draws it correctly.
-  const cv = WIN ? seen : Object.assign(document.createElement('canvas'), { width: seen.width, height: seen.height }), out = WIN ? null : seen.getContext('2d');
+  // On a Mac, draw on a separate canvas and copy each frame to the visible one. macOS 26 doesn't put a WebGL canvas on screen here, though it draws it correctly. An iPhone does, and the copy would take a good part of every frame.
+  const DIRECT = WIN || IOS, cv = DIRECT ? seen : Object.assign(document.createElement('canvas'), { width: seen.width, height: seen.height }), out = DIRECT ? null : seen.getContext('2d');
   const gl = cv.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true }); if (!gl) return null;
   const VS = `#version 300 es
   in vec2 q; in vec4 A,B,C,D,E,G; uniform vec3 eye; uniform mat3 R; uniform vec4 P, S, Y; uniform vec2 O, Z; out vec2 l, uv; flat out vec4 d, m; flat out vec2 uz; flat out float lay, al;
@@ -41,17 +41,19 @@ function Engine(seen, count) {
   const NO = [0, 0, 1, 1], pad = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true }), small = pad(8, 6);
   // Thumbnails are scaled on the GPU: the image goes into src, is fitted into cell, and cell's mipmaps are copied into the array
   const tex2 = () => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); return t; }, src = tex2(), cell = tex2(); gl.texStorage2D(gl.TEXTURE_2D, 8, gl.RGBA8, LW, LH); const from = gl.createFramebuffer(), to = gl.createFramebuffer(), hang = (at, t, l) => gl.framebufferTexture2D(at, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, l);
+  const put = im => (im.data ? gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, im.width, im.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, im.data) : gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im)); // im.data: pixels as they are (see fetchIm)
+  const tone0 = ({ width: w, height: h, data: d }) => { const o = [0, 0, 0]; for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) { const k = (Math.floor((j + .5) * h / 16) * w + Math.floor((i + .5) * w / 16)) * 4; for (let c = 0; c < 3; c++) o[c] += d[k + c]; } return o.map(v => v / 256 / 255); };
   const tone = c => { const d = c.getImageData(0, 0, 8, 6).data, o = [0, 0, 0]; for (let i = 0; i < d.length; i++) if (i % 4 < 3) o[i % 4] += d[i]; return o.map(v => v / 48 / 255); };
   return {
     gl, LW, LH, load(i, im) { // Fills one cell and its mipmaps, and returns the average color
-      const w = im.width, h = im.height, l = Math.max(0, Math.floor(Math.log2(Math.max(w / LW, h / LH)))); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, src); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); if (l) gl.generateMipmap(gl.TEXTURE_2D);
+      const w = im.width, h = im.height, l = Math.max(0, Math.floor(Math.log2(Math.max(w / LW, h / LH)))); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, src); put(im); if (l) gl.generateMipmap(gl.TEXTURE_2D);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from); hang(gl.READ_FRAMEBUFFER, src, l); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to); hang(gl.DRAW_FRAMEBUFFER, cell, 0); gl.blitFramebuffer(0, 0, Math.max(1, w >> l), Math.max(1, h >> l), 0, 0, LW, LH, gl.COLOR_BUFFER_BIT, gl.LINEAR);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, cell); gl.generateMipmap(gl.TEXTURE_2D); gl.activeTexture(gl.TEXTURE0); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from); for (let l = 0; l < 8; l++) { hang(gl.READ_FRAMEBUFFER, cell, l); gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, l, 0, 0, i, 0, 0, Math.max(1, LW >> l), Math.max(1, LH >> l)); } gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       return this.tone(im);
     },
-    tone(im) { small.drawImage(im, 0, 0, 8, 6); return tone(small); },
+    tone(im) { if (im.data) return tone0(im); small.drawImage(im, 0, 0, 8, 6); return tone(small); },
     film(t, v) { gl.activeTexture(gl.TEXTURE1); if (!t) { t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); } else gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v); return t; },
-    big(im) { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 8); return t; }, drop: t => gl.deleteTexture(t),
+    big(im) { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, t); put(im); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 8); return t; }, drop: t => gl.deleteTexture(t),
     bend(v) { way = v; }, // [target x, y, width of the opening, progress, top, bottom, center, half width] in px, for the sheets drawn from now on
     begin() { n = 0; runs = []; way = null; if (out && (cv.width !== seen.width || cv.height !== seen.height)) { cv.width = seen.width; cv.height = seen.height; } },
     show() { if (out) { out.globalCompositeOperation = 'copy'; out.drawImage(cv, 0, 0); } },

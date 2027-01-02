@@ -6,10 +6,11 @@ use crate::apple::{local, still};
 use crate::files::Fate;
 use crate::pics::Miss;
 use image::RgbImage;
-use block2::Block;
+use block2::{Block, RcBlock};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, Bool, NSObject};
 use objc2::{AllocAnyThread, DefinedClass, class, define_class, msg_send};
+use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSFileManager, NSLocale, NSString, NSURL, NSURLBookmarkCreationOptions, NSURLBookmarkResolutionOptions};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -189,6 +190,50 @@ pub fn settle(web: *mut c_void) {
         let _: () = msg_send![roll, setBounces: false];
         let _: () = msg_send![roll, setScrollEnabled: false];
         let _: () = msg_send![roll, setContentInsetAdjustmentBehavior: NEVER];
+    }
+}
+
+const VEIL: isize = 0x6b73; // Marks the view below
+
+/// Puts the launch screen's picture over the page, so the screen doesn't go blank between the two. Call on the main thread with a UIViewController.
+pub fn veil(page: *mut c_void) {
+    unsafe {
+        let Some(page) = page.cast::<AnyObject>().as_ref() else { return };
+        let name = NSString::from_str("LaunchScreen");
+        let all: Retained<AnyObject> = msg_send![class!(NSBundle), mainBundle];
+        let there: Option<Retained<NSString>> = msg_send![&*all, pathForResource: &*name, ofType: &*NSString::from_str("storyboardc")];
+        if there.is_none() {
+            return; // Opening one that isn't there would close the app
+        }
+        let board: Retained<AnyObject> = msg_send![class!(UIStoryboard), storyboardWithName: &*name, bundle: &*all];
+        let front: Option<Retained<AnyObject>> = msg_send![&*board, instantiateInitialViewController];
+        let under: Option<Retained<AnyObject>> = msg_send![page, view];
+        let (Some(front), Some(under)) = (front, under) else { return };
+        let over: Retained<AnyObject> = msg_send![&*front, view];
+        let size: CGRect = msg_send![&*under, bounds];
+        let _: () = msg_send![&*over, setFrame: size];
+        let _: () = msg_send![&*over, setAutoresizingMask: 18usize]; // Keeps to the width and height of the page
+        let _: () = msg_send![&*over, setTag: VEIL];
+        let _: () = msg_send![&*under, addSubview: &*over];
+    }
+}
+
+/// Takes that picture away. Call on the main thread with a UIViewController.
+pub fn unveil(page: *mut c_void) {
+    unsafe {
+        let Some(page) = page.cast::<AnyObject>().as_ref() else { return };
+        let under: Option<Retained<AnyObject>> = msg_send![page, view];
+        let over: Option<Retained<AnyObject>> = under.and_then(|v| msg_send![&*v, viewWithTag: VEIL]);
+        let Some(over) = over else { return };
+        let _: () = msg_send![&*over, setTag: 0isize];
+        let same = over.clone();
+        let fade = RcBlock::new(move || {
+            let _: () = msg_send![&*same, setAlpha: 0f64];
+        });
+        let end = RcBlock::new(move |_: Bool| {
+            let _: () = msg_send![&*over, removeFromSuperview];
+        });
+        let _: () = msg_send![class!(UIView), animateWithDuration: 0.18f64, animations: &*fade, completion: &*end];
     }
 }
 

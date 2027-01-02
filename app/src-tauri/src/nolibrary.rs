@@ -33,6 +33,11 @@ pub fn allowed() -> bool {
     cfg!(test)
 }
 
+/// Nothing to ask for here
+pub fn leave() -> &'static str {
+    ""
+}
+
 pub fn full() -> bool {
     #[cfg(test)]
     return !*pretend::SOME.lock().unwrap();

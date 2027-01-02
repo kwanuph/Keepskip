@@ -35,7 +35,7 @@ const small = (d, t, c = '') => `<button class="btn${c}" data-${d}>${t}</button>
 const counts = () => { const has = new Map(); items.forEach(p => { if (!p.gone && !p.bin && !p.lead) places1(p).forEach(id => has.set(id, (has.get(id) || 0) + 1)); }); return has; };
 const PANES = {
   base: () => `<h3>${tr('Language')}</h3><div class="many1" role="group" aria-label="${tr('Language')}">${[['auto', tr('System')], ...Object.entries(LANGS)].map(([v, n]) => `<button data-lang="${v}"${v === 'auto' ? '' : ` lang="${v}"`}><span>${n}</span></button>`).join('')}</div>`
-    + seg('hours', tr('Time format')) + (S.open ? seg('begin', tr('Opening screen')) + flip('find', tr('Check for new files automatically'), tr('Checks for new files each time you open the app')) + (PH ? '' : row(tr('Tutorial'), '', `<button class="btn" data-tour>${tr('Replay')}</button>`)) : ''),
+    + seg('hours', tr('Time format')) + (S.open ? seg('begin', tr('Opening screen')) + flip('find', tr('Check for new files automatically'), tr('Checks for new files each time you open the app')) + row(tr('Tutorial'), '', `<button class="btn" data-tour>${tr('Replay')}</button>`) : ''),
   look: () => tiles('look', tr('Theme'), Object.entries(MODES).map(([k, t]) => [k, t, ` class="scene ${k}"><i></i><i></i>`]), 'three')
     + tiles('form', tr('Button style'), Object.entries(FORMS).map(([k, t]) => [k, t, `><i class="${k === 'drop' ? 'dew' : 'plain'}" aria-hidden="true">${tr('Next')}${ic('ar')}</i>`, k === 'drop' && DROPS.dead]), 'shapes') + (DROPS.dead ? `<p class="say">${tr('This computer’s graphics can’t show the droplet style')}</p>` : '')
     + (IOS ? '' : tiles('icon', tr('App icon'), Object.entries(ICONS).map(([k, t]) => [k, t, `><i class="mk ${k}"></i>`]), 'logos'))

@@ -8,6 +8,8 @@ echo "Version $(get CFBundleShortVersionString), build $(get CFBundleVersion), i
 [ -n "$(get NSPhotoLibraryUsageDescription)" ] || no "The reason for reading photos is missing"
 for l in en ko ja zh-Hans zh-Hant es fr de; do t=$(plutil -extract NSPhotoLibraryUsageDescription raw "$a/$l.lproj/InfoPlist.strings" 2>/dev/null) && echo "$l: $t" || no "The permission text is missing in $l"; done
 icon=$(xcrun assetutil --info "$a/Assets.car" | grep -A12 '"Name" : "AppIcon"' || true); [ -n "$icon" ] && xcrun assetutil --info "$a/Assets.car" | grep -E '"(Appearance|Name|PixelWidth|Opaque)"' | sort | uniq -c || no "The icon is missing"
+[ -d "$a/LaunchScreen.storyboardc" ] && [ "$(get UILaunchStoryboardName)" = LaunchScreen ] || no "The launch screen is missing"
+for i in LaunchLogo LaunchGround; do [ "$(xcrun assetutil --info "$a/Assets.car" | grep -c "\"Name\" : \"$i\"")" -ge 2 ] || no "$i is missing, or has no dark version"; done
 p="$a/PrivacyInfo.xcprivacy"; [ -f "$p" ] && plutil -lint "$p" || no "The privacy manifest is missing"
 # What Apple wants a reason for: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
 b="$a/$(get CFBundleExecutable)"; names=$(nm -u "$b" 2>/dev/null; strings -a "$b")

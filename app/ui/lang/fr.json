@@ -531,5 +531,21 @@
  "Other apps can’t open Apple Notes. Add the folder of a notes app that saves files, such as Obsidian.": "Les autres apps ne peuvent pas ouvrir Notes d’Apple. Ajoutez le dossier d’une app qui enregistre des fichiers, comme Obsidian.",
  "Can be restored from Recently Deleted in the Files app": "Récupérable depuis Supprimés récemment dans l’app Fichiers",
  "This folder has no Recently Deleted, so files can’t be restored": "Ce dossier n’a pas de Supprimés récemment, les fichiers ne sont pas récupérables",
- "Resets language, appearance and sorting options": "Réinitialise la langue, l’apparence et les options de tri"
+ "Resets language, appearance and sorting options": "Réinitialise la langue, l’apparence et les options de tri",
+ "For files you can’t decide on yet. They come back after the rest are sorted.": "Pour les fichiers sur lesquels vous hésitez. Ils reviennent quand le reste est trié.",
+ "Swipe the picture left, or tap Keep": "Balayez l’image vers la gauche ou touchez Garder",
+ "Tap Kept at the top": "Touchez Gardés en haut",
+ "Swipe the picture right, or tap Skip": "Balayez l’image vers la droite ou touchez Passer",
+ "The file goes into the folder you choose. Folders are saved as albums in the Photos app.": "Le fichier va dans le dossier choisi. Les dossiers sont enregistrés comme albums dans l’app Photos.",
+ "Swipe the picture down, or tap the folder": "Balayez l’image vers le bas ou touchez le dossier",
+ "Shows every folder. You can make a new one here too.": "Affiche tous les dossiers. Vous pouvez aussi en créer un ici.",
+ "Swipe the picture up, or tap Delete": "Balayez l’image vers le haut ou touchez Supprimer",
+ "Files are deleted only when you press this button. Deleted photos stay in Recently Deleted in the Photos app for 30 days.": "Les fichiers ne sont supprimés que lorsque vous appuyez sur ce bouton. Les photos supprimées restent 30 jours dans Supprimés récemment, dans l’app Photos.",
+ "Access to your photos": "Accès à vos photos",
+ "No access to your photos": "Aucun accès à vos photos",
+ "Keepskip needs access to your photo library to load your photos and videos. If you allow all of them, the folders you make are saved as albums in the Photos app.": "Keepskip a besoin d’accéder à votre photothèque pour charger vos photos et vidéos. Si vous les autorisez toutes, les dossiers que vous créez sont enregistrés comme albums dans l’app Photos.",
+ "Continue": "Continuer",
+ "Tap Undo": "Touchez Annuler",
+ "Tap the home button": "Touchez Accueil",
+ "Tap Delete": "Touchez Supprimer"
 }

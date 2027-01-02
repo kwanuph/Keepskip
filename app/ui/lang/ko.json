@@ -531,5 +531,21 @@
  "Other apps can’t open Apple Notes. Add the folder of a notes app that saves files, such as Obsidian.": "iPhone의 메모 앱은 다른 앱에서 열 수 없습니다. Obsidian처럼 메모를 파일로 저장하는 앱의 폴더를 추가하세요.",
  "Can be restored from Recently Deleted in the Files app": "파일 앱의 최근 삭제된 항목에서 복원할 수 있습니다",
  "This folder has no Recently Deleted, so files can’t be restored": "이 폴더에는 최근 삭제된 항목이 없어 복원할 수 없습니다",
- "Resets language, appearance and sorting options": "언어, 화면, 정리 설정을 기본값으로 되돌립니다"
+ "Resets language, appearance and sorting options": "언어, 화면, 정리 설정을 기본값으로 되돌립니다",
+ "For files you can’t decide on yet. They come back after the rest are sorted.": "아직 정하기 어려운 파일을 따로 모아 둡니다. 나머지를 다 정리하면 다시 나옵니다.",
+ "Swipe the picture left, or tap Keep": "사진을 왼쪽으로 밀거나 킵을 누르세요",
+ "Tap Kept at the top": "위쪽의 킵 1을 누르세요",
+ "Swipe the picture right, or tap Skip": "사진을 오른쪽으로 밀거나 스킵을 누르세요",
+ "The file goes into the folder you choose. Folders are saved as albums in the Photos app.": "고른 폴더에 파일을 담습니다. 폴더는 사진 앱에 앨범으로 저장됩니다.",
+ "Swipe the picture down, or tap the folder": "사진을 아래로 밀거나 폴더를 누르세요",
+ "Shows every folder. You can make a new one here too.": "모든 폴더를 봅니다. 새 폴더도 여기에서 만듭니다.",
+ "Swipe the picture up, or tap Delete": "사진을 위로 밀거나 지우기를 누르세요",
+ "Files are deleted only when you press this button. Deleted photos stay in Recently Deleted in the Photos app for 30 days.": "이 버튼을 눌러야 파일이 지워집니다. 지운 사진은 사진 앱의 ‘최근 삭제된 항목’에 30일 동안 남습니다.",
+ "Access to your photos": "사진 접근 권한",
+ "No access to your photos": "사진 접근 권한 없음",
+ "Keepskip needs access to your photo library to load your photos and videos. If you allow all of them, the folders you make are saved as albums in the Photos app.": "사진과 동영상을 불러오려면 사진 보관함 접근을 허용해야 합니다. 모든 사진을 허용하면 만든 폴더가 사진 앱에 앨범으로 저장됩니다.",
+ "Continue": "계속",
+ "Tap Undo": "되돌리기를 누르세요",
+ "Tap the home button": "홈 버튼을 누르세요",
+ "Tap Delete": "지우기 버튼을 누르세요"
 }

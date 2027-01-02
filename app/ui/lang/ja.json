@@ -531,5 +531,21 @@
  "Other apps can’t open Apple Notes. Add the folder of a notes app that saves files, such as Obsidian.": "iPhoneのメモアプリはほかのアプリから開けません。Obsidianなど、メモをファイルで保存するアプリのフォルダを追加してください。",
  "Can be restored from Recently Deleted in the Files app": "ファイルアプリの「最近削除した項目」から復元できます",
  "This folder has no Recently Deleted, so files can’t be restored": "このフォルダには「最近削除した項目」がないため、復元できません",
- "Resets language, appearance and sorting options": "言語、外観、整理の設定を初期値に戻します"
+ "Resets language, appearance and sorting options": "言語、外観、整理の設定を初期値に戻します",
+ "For files you can’t decide on yet. They come back after the rest are sorted.": "まだ決められないファイルを別に置いておきます。残りの整理が終わるとまた出てきます。",
+ "Swipe the picture left, or tap Keep": "写真を左にスワイプするか、キープをタップしてください",
+ "Tap Kept at the top": "上の「キープ中 1」をタップしてください",
+ "Swipe the picture right, or tap Skip": "写真を右にスワイプするか、スキップをタップしてください",
+ "The file goes into the folder you choose. Folders are saved as albums in the Photos app.": "選んだフォルダにファイルが入ります。フォルダは写真アプリにアルバムとして保存されます。",
+ "Swipe the picture down, or tap the folder": "写真を下にスワイプするか、フォルダをタップしてください",
+ "Shows every folder. You can make a new one here too.": "すべてのフォルダを表示します。新しいフォルダもここで作成できます。",
+ "Swipe the picture up, or tap Delete": "写真を上にスワイプするか、削除をタップしてください",
+ "Files are deleted only when you press this button. Deleted photos stay in Recently Deleted in the Photos app for 30 days.": "このボタンを押すと、ファイルが削除されます。削除した写真は、写真アプリの「最近削除した項目」に30日間残ります。",
+ "Access to your photos": "写真へのアクセス",
+ "No access to your photos": "写真へのアクセスがオフになっています",
+ "Keepskip needs access to your photo library to load your photos and videos. If you allow all of them, the folders you make are saved as albums in the Photos app.": "写真とビデオを読み込むには、写真ライブラリへのアクセスを許可してください。すべての写真を許可すると、作成したフォルダが写真アプリにアルバムとして保存されます。",
+ "Continue": "続ける",
+ "Tap Undo": "元に戻すをタップしてください",
+ "Tap the home button": "ホームボタンをタップしてください",
+ "Tap Delete": "削除ボタンをタップしてください"
 }

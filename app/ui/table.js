@@ -87,7 +87,7 @@ const MODE = live(() => [['one', tr('One by one')], ['set', tr('In groups')], ['
 const rack = () => { const s = soft(520, 860, H); return { y: H - mix(14, 26, s), h: mix(124, 176, s), f: mix(76, 116, s), h1: mix(178, 230, s), f1: mix(130, 160, s) }; }; // Row of boxes: the floor, heights of the box and its front, and of the suggested box and its front
 const dock = () => { if (S.view !== 'sort' || S.burst) return 0; const r = rack(); return S.dk ?? H - r.y + r.h1 + 6; };
 function area() { // Where the item goes
-  if (PH && S.view === 'sort' && !S.burst) return { x0: 16, x1: W - 16, y0: SAFE.t + 62, y1: H - dock() - 14 };
+  if (PH && S.view === 'sort' && !S.burst) { const [a, b] = S.tour?.room || [0, 0]; return { x0: 16, x1: W - 16, y0: SAFE.t + 62 + a, y1: H - dock() - 14 - b }; }
   const sort = S.view === 'sort', side = Math.max(24, W * .06); if (S.burst) return { x0: side, x1: W - side, y0: PH ? SAFE.t + 88 : TOP + 8, y1: H - TUB() - 56 };
   const kp = sort && S.kept.length ? RAIL() + 50 : 0; if (sort) return S.mode === 'kind' ? { x0: kp || 34, x1: W - 34, y0: 146, y1: H - dock() } : { x0: S.mode === 'set' ? Math.max(side, kp) : side, x1: W - side, y0: TOP, y1: H - dock() - 18 }; return { x0: PH ? 16 : side, x1: W - (PH ? 16 : side), y0: PH ? SAFE.t + (S.view === 'find' ? 92 : S.burst ? 82 : 66) : TOP, y1: PH ? H - SAFE.b - 96 : H - TUB() - 52 };
 }
@@ -168,7 +168,7 @@ function edge1(x, y) { // Whether the pointer is on the folders waiting at the b
 }
 function raise(dt) { // Whether the folders are up
   const v = S.view, on = v === 'sort' ? sl && !S.burst && !$('.low1', stage) : v === 'all' && !!S.big, q = S.pull; if (S.upv !== v || !on) { S.upv = v; S.up = S.want = S.tap = false; }
-  const want = on && (S.tour ? v === 'sort' && (S.aim === 'put' || TOUR[S.tour.i]?.at === 'folder') : q ? S.up || S.mode === 'one' && (q.y > H - dock() - 60 || q.dy > 40 && q.dy > Math.abs(q.dx) * .5) : !!S.tap || (S.up ? covers(S.py + 20) : edge1(S.px, S.py)));
+  const want = on && (S.tour ? v === 'sort' && (S.aim === 'put' || TOUR()[S.tour.i]?.at === 'folder') : q ? S.up || S.mode === 'one' && (q.y > H - dock() - 60 || q.dy > 40 && q.dy > Math.abs(q.dx) * .5) : !!S.tap || (S.up ? covers(S.py + 20) : edge1(S.px, S.py)));
   if (want !== S.want) { S.want = want; S.upt = now + (q || S.tap || S.tour ? 0 : want ? 70 : 240); } if (!S.up !== !want) { if (now >= S.upt) S.up = want; dirty = Math.max(dirty, 2); }
   const e = S.up ? 1 : 0; S.hu = still || Math.abs((S.hu || 0) - e) < .003 ? e : mix(e, S.hu || 0, Math.exp(-dt / 100)); if (S.hu !== e) dirty = 3;
 }

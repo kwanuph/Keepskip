@@ -163,7 +163,7 @@ fn nest(app: &AppHandle) -> PathBuf {
 fn boot(app: AppHandle, keep: State<Keep>) -> Res<Value> {
     let db = keep.db.lock().unwrap();
     let set = store::settings(&db).map_err(text)?;
-    Ok(json!({ "os": OS, "name": os::NAME, "places": places(&app), "sources": store::sources(&db).map_err(text)?, "folders": store::folders(&db).map_err(text)?, "nest": nest(&app), "set": set, "version": app.package_info().version.to_string(), "test": std::env::var_os("KEEPSKIP_HOME").is_some() }))
+    Ok(json!({ "os": OS, "name": os::NAME, "places": places(&app), "sources": store::sources(&db).map_err(text)?, "folders": store::folders(&db).map_err(text)?, "nest": nest(&app), "set": set, "version": app.package_info().version.to_string(), "test": std::env::var_os("KEEPSKIP_HOME").is_some(), "leave": library::leave() }))
 }
 
 #[tauri::command(async)]
@@ -205,6 +205,27 @@ fn names(app: AppHandle, tell: Channel<Vec<(i64, String, bool)>>) -> bool {
 fn permit() {
     #[cfg(target_os = "ios")]
     os::permit();
+}
+
+/// iPhone: whether photos can be read. With `ask` the user is asked first, if they haven't been yet.
+#[cfg(target_os = "ios")]
+#[tauri::command]
+async fn leave(ask: bool) -> Res<&'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if ask {
+            library::ask();
+        }
+        library::leave()
+    })
+    .await
+    .map_err(text)
+}
+
+/// iPhone: the page has drawn its first picture, so the launch screen can go
+#[cfg(target_os = "ios")]
+#[tauri::command]
+fn unveil(win: tauri::WebviewWindow) {
+    let _ = win.with_webview(|w| os::unveil(w.view_controller()));
 }
 
 /// Opens the folder picker
@@ -662,10 +683,10 @@ fn find(keep: &Keep, id: i64) -> Option<Spot> {
 const PAGE: &str = if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" };
 
 fn reply(code: StatusCode, kind: &str, body: Vec<u8>) -> Response<Vec<u8>> {
-    Response::builder().status(code).header("Content-Type", kind).header("Access-Control-Allow-Origin", PAGE).header("Cache-Control", if code == StatusCode::OK || code == StatusCode::PARTIAL_CONTENT { "private, max-age=600" } else { "no-store" }).body(body).unwrap()
+    Response::builder().status(code).header("Content-Type", kind).header("Access-Control-Allow-Origin", PAGE).header("Cache-Control", if (code == StatusCode::OK || code == StatusCode::PARTIAL_CONTENT) && kind != "application/octet-stream" { "private, max-age=600" } else { "no-store" }).body(body).unwrap()
 }
 
-/// ks://localhost/t/id thumbnail, /c/id thumbnail only if it's already saved, so the file isn't opened while it's being deleted or moved, /v/id/size larger image (202 while still downloading), /p/id/page/size PDF page, /f/id audio and video, /o/id original photo
+/// ks://localhost/t/id thumbnail, /c/id thumbnail only if it's already saved, so the file isn't opened while it's being deleted or moved, /v/id/size larger image (202 while still downloading), /p/id/page/size PDF page, each as pixels instead of a JPEG with ?px, /f/id audio and video, /o/id original photo
 fn serve(keep: &Keep, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let none = || reply(StatusCode::NOT_FOUND, "text/plain", Vec::new());
     let part: Vec<&str> = req.uri().path().trim_matches('/').split('/').collect();
@@ -677,7 +698,17 @@ fn serve(keep: &Keep, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
         Err(Miss::Later) => reply(StatusCode::ACCEPTED, "text/plain", Vec::new()),
         Err(Miss::Never) => none(),
     };
+    // The width, the height and the pixels, for a page that would take too long to open a JPEG itself
+    let px = |i: Result<image::RgbImage, Miss>| match i {
+        Ok(i) => reply(StatusCode::OK, "application/octet-stream", pics::bare(&i)),
+        Err(e) => jpg(Err(e)),
+    };
+    let bare = req.uri().query() == Some("px");
     match part[0] {
+        "t" if bare && num(1).unwrap() > 0 => px(pics::small(&keep.cache, num(1).unwrap(), spot.mtime, &spot.path, spot.cloud).and_then(|b| pics::open(&b).ok_or(Miss::Never))),
+        "c" if bare => px(pics::saved(&keep.cache, num(1).unwrap(), spot.mtime).and_then(|b| pics::open(&b)).ok_or(Miss::Never)),
+        "v" if bare => px(pics::view(&spot.path, size(2), spot.cloud)),
+        "p" if bare && !spot.cloud => px(os::page(&spot.path, num(2).unwrap_or(0) as u32, size(3)).ok_or(Miss::Never)),
         "t" if num(1).unwrap() > 0 => jpg(pics::small(&keep.cache, num(1).unwrap(), spot.mtime, &spot.path, spot.cloud)),
         "c" => pics::saved(&keep.cache, num(1).unwrap(), spot.mtime).map_or_else(none, |b| reply(StatusCode::OK, "image/jpeg", b)),
         "v" => jpg(pics::view(&spot.path, size(2), spot.cloud).and_then(|i| pics::jpeg(&i, 88).ok_or(Miss::Never))),
@@ -803,7 +834,13 @@ fn window(app: &tauri::App) -> tauri::Result<()> {
     win.with_webview(move |w| {
         os::settle(w.inner());
         os::shade(w.view_controller(), theme.map(|t| t == Theme::Dark));
+        os::veil(w.view_controller());
     })?;
+    #[cfg(target_os = "ios")]
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(12)); // In case the page never gets that far
+        let _ = win.with_webview(|w| os::unveil(w.view_controller()));
+    });
     Ok(())
 }
 
@@ -1049,7 +1086,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![boot, items, folders, save, album, names, permit, pick, connect, disconnect, sources, aside, read, stop, delete, hide, pages, shape, #[cfg(desktop)] icon, look, unlook, glance, body, grep, open, reveal, visit, alike, mode, #[cfg(desktop)] zoom, usage, sweep, backup, restore, #[cfg(windows)] chrome, #[cfg(windows)] cover, #[cfg(windows)] spot, #[cfg(target_os = "macos")] words, halt, settle, found, rename, show, tiles, near])
+        .invoke_handler(tauri::generate_handler![boot, items, folders, save, album, names, permit, #[cfg(target_os = "ios")] leave, #[cfg(target_os = "ios")] unveil, pick, connect, disconnect, sources, aside, read, stop, delete, hide, pages, shape, #[cfg(desktop)] icon, look, unlook, glance, body, grep, open, reveal, visit, alike, mode, #[cfg(desktop)] zoom, usage, sweep, backup, restore, #[cfg(windows)] chrome, #[cfg(windows)] cover, #[cfg(windows)] spot, #[cfg(target_os = "macos")] words, halt, settle, found, rename, show, tiles, near])
         .run(tauri::generate_context!())
         .expect("could not start the app");
 }

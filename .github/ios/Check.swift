@@ -1,4 +1,4 @@
-// Loads the photo library of a simulator, sorts a few photos with real swipes, plays a video, and deletes two photos. Then sorts the rest automatically, into albums.
+// Answers the question about photos, goes through the tutorial, loads the photo library of a simulator, sorts a few photos with real swipes, plays a video, and deletes two photos. Then sorts the rest automatically, into albums.
 // The tests run in the order of their names, and each one goes on from what the one before it left. If the video fails, the rest is still tested.
 // OUT: folder for the screenshots. The photos come from ios.yml.
 import XCTest
@@ -117,17 +117,48 @@ final class Check: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [all], timeout: 30), .completed, "Typed \(text), but the field has \(String(describing: field.value))")
     }
 
-    /// Chooses what to sort and lets the app read the photo library
-    func readLibrary() {
+    /// The tutorial: every step is done the way it says
+    func tutorial() {
+        let steps: [(String, () -> Void)] = [
+            ("start", { self.press(self.exact("Start"), "Start") }),
+            ("keep", { self.swipe(-170, 0) }),
+            ("kept", { self.press(self.button("Bring all back"), "the button for the photo that was kept") }),
+            ("skip", { self.swipe(170, 0) }),
+            ("folder", { self.swipe(0, 190) }),
+            ("undo", { self.press(self.button("Undo"), "Undo") }),
+            ("folders", { self.press(self.exact("Next"), "Next") }),
+            ("delete", { self.swipe(0, -190) }),
+            ("home", { self.press(self.button("Home"), "Home") }),
+            ("bin", { self.press(self.exact("To delete 1"), "To delete 1") }),
+            ("erase", { self.press(self.button("Delete 1 file"), "Delete 1 file") }),
+            ("last", { self.press(self.exact("Sort my files"), "Sort my files") }),
+        ]
+        for (i, step) in steps.enumerated() {
+            let number = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(i + 1) / ")).firstMatch
+            see(number, "step \(i + 1) of the tutorial, \(step.0)", within: 60)
+            sleep(1)
+            shot("tour-\(step.0)")
+            step.1()
+        }
+    }
+
+    /// The first start: allows the photos, sees the tutorial or skips it, chooses what to sort and lets the app read the photo library
+    func readLibrary(tour: Bool) {
         app.launch()
-        see(button("Next"), "Next", within: 300)
+        let allow = button("Allow Full Access", "Allow Access to All", on: system)
+        see(exact("Continue"), "Continue", within: 300)
+        sleep(2)
+        shot("access")
+        press(exact("Continue"), "Continue", until: allow, "the photo permission")
+        shot("permission")
+        press(allow, "the photo permission")
+        if tour { tutorial() } else { press(button("Skip tutorial"), "Skip tutorial", within: 60) }
+        see(button("Videos"), "the kinds to sort", within: 60)
         sleep(2)
         shot("start")
         turnOn(button("Videos"), "Videos")
         shot("chosen")
-        let allow = button("Allow Full Access", "Allow Access to All", on: system)
-        press(button("Next"), "Next", until: allow, "the photo permission")
-        press(allow, "the photo permission")
+        press(button("Next"), "Next")
         let from = Date()
         see(button("Start sorting"), "Start sorting", within: 90)
         print("== The library was read in \(Int(Date().timeIntervalSince(from))) seconds")
@@ -142,7 +173,7 @@ final class Check: XCTestCase {
 
     /// iOS keeps the photo library in another program. ios.yml makes that one stop and takes the saved names and images away. Until it's back, nothing can show the photos, but Keepskip has to stay usable. Then they have to come by themselves.
     func test0Mute() {
-        readLibrary()
+        readLibrary(tour: false)
         press(button("Start sorting"), "Start sorting", until: exact("Keep"), "“Keep”")
         photo(middle, "The photo")
         sleep(3)
@@ -161,7 +192,7 @@ final class Check: XCTestCase {
     }
 
     func test1Sorting() {
-        readLibrary()
+        readLibrary(tour: true)
         sleep(2)
         shot("loaded")
         press(button("Start sorting"), "Start sorting", until: exact("Keep"), "“Keep”")
