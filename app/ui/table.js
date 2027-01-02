@@ -218,7 +218,7 @@ function can1(ms) { // Screens without a Delete button get a can for as long as 
 }
 function eaten(L, e) { // e: the button they go into, if it isn't Delete
   if (still) return; L = L.filter(p => p.tw || e && p.cur).slice(0, 60); if (!L.length) return; const t0 = performance.now(), gap = Math.min(80, 640 / L.length), ms = gap * L.length + 620; if (e) S.sink = mouth(e); else if (!S.can?.isConnected || !S.can.matches('.key')) can1(ms + 260);
-  L.forEach((p, i) => { p.tw = { f: p.tw?.f || p.cur, t0: t0 + i * gap, d: 620, e: steady, toss: 1, n: i, end: () => { lid.v += 160; DROPS.gulp(S.can); } }; }); dirty = 3; return nap(ms);
+  L.forEach((p, i) => { p.tw = { f: p.tw?.f || p.cur, t0: t0 + i * gap, d: 620, e: steady, toss: 1, n: i, end: () => { lid.v += 160; DROPS.gulp(S.can, i === L.length - 1); } }; }); dirty = 3; return nap(ms);
 }
 function poured(L) { // Undo: back out of the can
   if (still || !L.length) return; L = L.slice(0, 40); const t0 = performance.now() + 90, gap = Math.min(70, 480 / L.length); if (!S.can?.isConnected || !S.can.matches('.key')) can1(gap * L.length + 640); DROPS.gulp(S.can); L.forEach((p, i) => { if (!cast.includes(p)) cast.push(p); const done = p.tw?.toss > 0 ? 1 - clamp(p.tw.k || 0, 0, 1) : 0; p.tw = { t0: t0 + (done ? -90 - done * 600 : i * gap), d: 600, e: steady, toss: -1, n: i }; }); dirty = 3;

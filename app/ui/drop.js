@@ -220,7 +220,7 @@ void main(){ vec2 p = (v * 2. - 1.) * V; p.y = -p.y; float u = rim(p), e = (u - 
     dye(e, on, x = 0, y = 0) { const g = e?.dew; if (!g || g.held === on) return; g.held = on; if (on) { if (!g.over) { g.over = true; prick(g.d, x * g.d.BW / 2, y * 34, Math.atan2(-y, -x)); kick(); } } else if (g.over && !inside(g)) leave(g); }, // Inks a button without the pointer, for when a file is dragged onto it
     spread(e, on, x = 0, y = 0) { const g = e?.dew; if (!g || g.d.S.lit === on) return; if (on) spread1(g.d, x * g.d.BW / 2, y * 34); else fade1(g.d); kick(); }, // The same ink, for the button a swiped photo is headed to
     push(e, on) { const g = e?.dew; if (g) { push(g.d, on); kick(); } },
-    gulp(e) { const g = e?.dew; if (g) { const S = g.d.S; g.tilt = [0, 0]; if (S.go) S.hit = 1; push(g.d, true); S.rel = true; kick(); } else if (!still) e?.animate({ scale: [1, .92, 1.05, 1] }, { duration: 340, easing: 'ease-out' }); }, // The dip and rebound when something drops in
+    gulp(e, last) { if (last) took = -1e4; /* The photo is gone, so it's gone from the button too */ const g = e?.dew; if (g) { const S = g.d.S; g.tilt = [0, 0]; if (S.go) S.hit = 1; push(g.d, true); S.rel = true; kick(); } else if (!still) e?.animate({ scale: [1, .92, 1.05, 1] }, { duration: 340, easing: 'ease-out' }); }, // The dip and rebound when something drops in
     slide(ms, root, spin) { const t = performance.now() + ms; for (const g of all) if (!root || root.contains(g.e)) { g.till = t; g.spin = !!spin; } kick(); }, // Keeps the backdrop in step while things move. spin: whether the image turns too
     redo(e) { if (e.dew) { e.dew.word = e.dew.stale = true; kick(); } }, add: look1,
     watch(root) {
