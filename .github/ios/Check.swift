@@ -338,6 +338,21 @@ final class Check: XCTestCase {
     }
 
     /// Right after it starts, the app is at its busiest: photos arrive, folder names fade in, and new photos are looked for. Every tap has to count, at any moment of that, also on the buttons at the bottom, which slide up as the app opens.
+    /// Holds one button after another while the workflow films the phone. The other runs skip it.
+    func test9Film() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["FILM"] != nil, "Only for the film")
+        let settings = button("Settings")
+        func hold(_ e: XCUIElement) {
+            if e.waitForExistence(timeout: 20) { e.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6)).press(forDuration: 0.9) }
+            sleep(1)
+        }
+        app.launch()
+        see(settings, "Settings", within: 180)
+        sleep(3)
+        for name in ["Settings", "Appearance", "Flat", "Droplet", "Close"] { hold(button(name)) }
+        hold(button("Continue sorting", "Start sorting"))
+    }
+
     func test5Taps() {
         let settings = button("Settings"), close = button("Close"), low = button("To delete", "Continue sorting", "Start sorting")
         var lost: [String] = [], all = 0

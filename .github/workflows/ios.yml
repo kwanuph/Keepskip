@@ -141,6 +141,14 @@ jobs:
           gone=$(sqlite3 "$lib" 'select count(*) from ZASSET where ZTRASHEDSTATE = 1'); echo "Photos in Recently Deleted: $gone"; [ "$gone" = 2 ]
           # Every folder in the app is an album with the same name. Trip was deleted again, so its album is gone too.
           albums=$(sqlite3 "$lib" 'select ZTITLE from ZGENERICALBUM where ZKIND = 2 and ZTRASHEDSTATE = 0' | sort); folders=$(sqlite3 "$db" 'select name from folder' | sort); echo "Albums: $albums"; echo "Folders: $folders"; [ -n "$albums" ] && [ "$albums" = "$folders" ]
+      - name: Film what buttons look like under a finger
+        if: ${{ !cancelled() && steps.touch.outcome == 'success' && matrix.part == 'all' }}
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          cd "$RUNNER_TEMP/check"; xcrun simctl io "$PHONE" recordVideo --codec h264 --force "$LOOK/press.mp4" & v=$!
+          cd "$RUNNER_TEMP/check"; TEST_RUNNER_FILM=1 TEST_RUNNER_OUT="$LOOK" xcodebuild test -project Check.xcodeproj -scheme Check -destination "id=$PHONE" -only-testing:Check/Check/test9Film 2>&1 | tail -15 || true
+          kill -INT $v; wait $v || true
       - name: Switch the phone to dark
         if: ${{ !cancelled() && steps.touch.outcome != 'skipped' && matrix.part != 'mute' }}
         run: |
