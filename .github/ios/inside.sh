@@ -11,6 +11,7 @@ icon=$(xcrun assetutil --info "$a/Assets.car" | grep -A12 '"Name" : "AppIcon"' |
 p="$a/PrivacyInfo.xcprivacy"; [ -f "$p" ] && plutil -lint "$p" || no "The privacy manifest is missing"
 # What Apple wants a reason for: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
 b="$a/$(get CFBundleExecutable)"; names=$(nm -u "$b" 2>/dev/null; strings -a "$b")
+n=$(grep -ci fts5 <<<"$names"); [ "$n" = 0 ] || no "SQLite was built without the settings in app/.cargo/config.toml"
 says() { grep -q "NSPrivacyAccessedAPICategory$1" "$p" 2>/dev/null; }
 look() { f=$(grep -xE "$2" <<<"$names" | sort -u | tr '\n' ' '); echo "$1: ${f:-nothing}"; [ -z "$f" ] || says "$1" || no "$1 is used but not in the privacy manifest"; }
 look FileTimestamp '_(stat|fstat|fstatat|lstat|getattrlist|fgetattrlist|getattrlistat|getattrlistbulk)|_?NSFile(Creation|Modification)Date|_?NSURL(Creation|ContentModification)DateKey|creationDate|modificationDate|fileModificationDate'

@@ -1,4 +1,0 @@
-# Parts of SQLite that Keepskip doesn't use: full-text search, maps of rectangles, statistics and loading extensions.
-# SQLite also asks macOS and iOS what kind of disk it is on, to choose how to lock its file. Ours is always in the app’s own folder, and Apple wants a reason for every app that asks.
-[env]
-LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_STAT4 -USQLITE_SOUNDEX -USQLITE_ENABLE_API_ARMOR -DSQLITE_ENABLE_LOCKING_STYLE=0"

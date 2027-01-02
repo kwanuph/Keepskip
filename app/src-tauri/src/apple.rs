@@ -35,6 +35,15 @@ pub fn url(path: &Path) -> Option<Retained<NSURL>> {
     Some(NSURL::fileURLWithPath(&NSString::from_str(path.to_str()?)))
 }
 
+/// SQLite calls this instead of the system's `fstatfs` (see .cargo/config.toml) to find out whether its file is on a FAT disk. The app's own folder never is, so the answer is empty.
+/// Headers for Intel Macs add `$INODE64` to the name.
+#[cfg_attr(all(target_os = "macos", target_arch = "x86_64"), unsafe(export_name = "keepskip_fstatfs$INODE64"))]
+#[cfg_attr(not(all(target_os = "macos", target_arch = "x86_64")), unsafe(no_mangle))]
+unsafe extern "C" fn keepskip_fstatfs(_: std::ffi::c_int, info: *mut libc::statfs) -> std::ffi::c_int {
+    unsafe { info.write_bytes(0, 1) };
+    0
+}
+
 /// Draws onto white and takes the pixels
 fn paint(w: usize, h: usize, draw: impl FnOnce(&CGContext)) -> Option<RgbImage> {
     if w == 0 || h == 0 {

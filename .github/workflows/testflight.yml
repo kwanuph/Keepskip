@@ -12,7 +12,7 @@ concurrency:
 jobs:
   iphone:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: app
@@ -43,15 +43,13 @@ jobs:
           if [ -n "${SIGNED:-}" ]; then codesign --verify --deep --strict --verbose=2 "$a"; codesign -d --entitlements - "$a"; fi
       - name: Send it to TestFlight
         if: env.SIGNED
-        timeout-minutes: 30
+        timeout-minutes: 45
         env:
           KEY_ID: ${{ secrets.APPLE_API_KEY }}
           ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           KEY: ${{ secrets.APPLE_API_KEY_P8 }}
-          APP: ${{ vars.APP_STORE_ID }} # The number App Store Connect gave the app
         run: |
           export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/keys"; trap 'rm -rf "$API_PRIVATE_KEYS_DIR"' EXIT; (umask 077; mkdir -p "$API_PRIVATE_KEYS_DIR"; printf %s "$KEY" | base64 -d > "$API_PRIVATE_KEYS_DIR/AuthKey_$KEY_ID.p8")
-          # altool can end well although it failed, so its words count. It also takes another app of the same account unless it is told which one.
-          tool() { xcrun altool "$@" --apiKey "$KEY_ID" --apiIssuer "$ISSUER" 2>&1 | tee "$RUNNER_TEMP/altool.log"; [ "${PIPESTATUS[0]}" = 0 ] && ! grep -qiE '(^|[^a-z])error|failed' "$RUNNER_TEMP/altool.log"; }
-          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          tool --upload-package "$IPA" --type ios --apple-id "$APP" --bundle-id co.antimeridian.keepskip --bundle-version "$BUILD" --bundle-short-version-string "$version"
+          # Waits until Apple has gone through the build too. altool has ended well although it failed, so its words count as well.
+          xcrun altool --upload-package "$IPA" --api-key "$KEY_ID" --api-issuer "$ISSUER" --wait 2>&1 | tee "$RUNNER_TEMP/altool.log"; code=${PIPESTATUS[0]}
+          if [ "$code" != 0 ] || tr A-Z a-z < "$RUNNER_TEMP/altool.log" | sed -E 's/(no|0|without) errors?//g' | grep -qE '(^|[^a-z])errors?([^a-z]|$)|failed'; then echo "::error::TestFlight didn't take the build"; exit 1; fi

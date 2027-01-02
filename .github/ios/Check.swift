@@ -208,7 +208,7 @@ final class Check: XCTestCase {
         print("== The video is at \(time.exists ? "\(time.value ?? "")" : "an unknown time") after \(Int(Date().timeIntervalSince(from))) seconds, and looks \(c)")
         shot("playing")
         XCTAssertFalse(!time.exists || ["", "0:00"].contains("\(time.value ?? "")"), "The video plays")
-        XCTAssertGreaterThanOrEqual(c.max()!, 60, "The video shows")
+        XCTAssert(c[0] > 180 && c[2] < 130, "The video shows, and not its first picture") // Orange, see clip.swift
         press(exact("Back"), "Back")
         press(button("Home"), "Home")
         shot("home")
