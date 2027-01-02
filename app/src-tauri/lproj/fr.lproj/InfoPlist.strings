@@ -5,3 +5,4 @@ NSDownloadsFolderUsageDescription = "Sert à trier les photos et documents du do
 NSRemovableVolumesUsageDescription = "Sert à trier les photos et documents des disques externes.";
 NSNetworkVolumesUsageDescription = "Sert à trier les photos et documents des lecteurs réseau.";
 NSFileProviderDomainUsageDescription = "Sert à trier les photos et documents de vos dossiers cloud.";
+NSPhotoLibraryUsageDescription = "Sert à afficher vos photos et vidéos une par une, à les classer dans des albums et à supprimer celles que vous choisissez.";

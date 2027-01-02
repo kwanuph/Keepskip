@@ -5,3 +5,4 @@ NSDownloadsFolderUsageDescription = "Wird verwendet, um Fotos und Dokumente im O
 NSRemovableVolumesUsageDescription = "Wird verwendet, um Fotos und Dokumente auf externen Laufwerken zu sortieren.";
 NSNetworkVolumesUsageDescription = "Wird verwendet, um Fotos und Dokumente auf Netzlaufwerken zu sortieren.";
 NSFileProviderDomainUsageDescription = "Wird verwendet, um Fotos und Dokumente in deinen Cloud-Ordnern zu sortieren.";
+NSPhotoLibraryUsageDescription = "Wird verwendet, um deine Fotos und Videos einzeln anzuzeigen, in Alben zu sortieren und ausgewählte zu löschen.";

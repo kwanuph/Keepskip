@@ -5,3 +5,4 @@ NSDownloadsFolderUsageDescription = "다운로드 폴더에 있는 사진과 문
 NSRemovableVolumesUsageDescription = "외장 드라이브에 있는 사진과 문서를 정리하는 데 사용합니다.";
 NSNetworkVolumesUsageDescription = "네트워크 드라이브에 있는 사진과 문서를 정리하는 데 사용합니다.";
 NSFileProviderDomainUsageDescription = "클라우드 폴더에 있는 사진과 문서를 정리하는 데 사용합니다.";
+NSPhotoLibraryUsageDescription = "사진과 동영상을 하나씩 보여 주고, 앨범에 담고, 고른 것을 지우는 데 사용합니다.";

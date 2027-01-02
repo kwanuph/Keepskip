@@ -5,3 +5,4 @@ NSDownloadsFolderUsageDescription = "用于整理“下载”文件夹中的照�
 NSRemovableVolumesUsageDescription = "用于整理外置驱动器中的照片和文稿。";
 NSNetworkVolumesUsageDescription = "用于整理网络驱动器中的照片和文稿。";
 NSFileProviderDomainUsageDescription = "用于整理云文件夹中的照片和文稿。";
+NSPhotoLibraryUsageDescription = "用于逐一显示照片和视频、整理到相簿，以及删除您选择的项目。";

@@ -5,3 +5,4 @@ NSDownloadsFolderUsageDescription = "ダウンロードフォルダにある写�
 NSRemovableVolumesUsageDescription = "外付けドライブにある写真と書類を整理するために使用します。";
 NSNetworkVolumesUsageDescription = "ネットワークドライブにある写真と書類を整理するために使用します。";
 NSFileProviderDomainUsageDescription = "クラウドフォルダにある写真と書類を整理するために使用します。";
+NSPhotoLibraryUsageDescription = "写真とビデオを1枚ずつ表示し、アルバムに整理し、選んだものを削除するために使用します。";

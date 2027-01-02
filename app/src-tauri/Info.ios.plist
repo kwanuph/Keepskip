@@ -3,7 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Used to show your photos and videos one at a time, and to delete the ones you choose.</string>
+	<string>Used to show your photos and videos one at a time, sort them into albums and delete the ones you choose.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>

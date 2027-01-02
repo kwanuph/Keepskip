@@ -27,10 +27,27 @@ jobs:
       - name: Test on the Mac with sample files
         run: cargo test --lib -- --nocapture --test-threads=1
         working-directory: app/src-tauri
-      - name: Check the code for a real iPhone
-        run: cargo check --lib --target aarch64-apple-ios
-        working-directory: app/src-tauri
-  app:
+  device: # The app for real iPhones, without a signature, so it can’t be installed
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup update stable --no-self-update && rustup target add aarch64-apple-ios
+      - run: npm ci
+      - run: bash ../.github/ios/project.sh 1.1
+      - run: npx tauri ios build --no-sign --config '{"bundle":{"iOS":{"bundleVersion":"1.1"}}}' --ci
+      - name: Look inside the app
+        run: |
+          ipa=$(find src-tauri/gen/apple/build -name '*.ipa' | head -1); ls -l "$ipa"; unzip -q "$ipa" -d "$RUNNER_TEMP/ipa"
+          xcrun altool --help 2>&1 | head -150 || true # What testflight.yml can ask for
+          bash ../.github/ios/inside.sh "$RUNNER_TEMP/ipa/Payload/Keepskip.app"
+  app: # The same kind of build as the one for real iPhones, for the simulators
     runs-on: macos-26
     timeout-minutes: 45
     defaults:
@@ -47,17 +64,12 @@ jobs:
         id: made
         with:
           path: app/src-tauri/target
-          key: ios-sim-${{ env.RUST }}-${{ hashFiles('app/src-tauri/Cargo.lock') }}
-      - name: Make the Xcode project
-        run: |
-          npx tauri ios init --ci --skip-targets-install
-          npx tauri icon src-tauri/icons/source.png -o "$RUNNER_TEMP/icons"
-          cat src-tauri/gen/apple/project.yml
-          plutil -p src-tauri/gen/apple/*_iOS/Info.plist
+          key: ios-sim-release-${{ env.RUST }}-${{ hashFiles('app/src-tauri/Cargo.lock') }}
+      - run: bash ../.github/ios/project.sh
       - name: Build the app
         run: |
-          npx tauri ios build --debug --target aarch64-sim --ci
-          a=$(find src-tauri/gen/apple/build ~/Library/Developer/Xcode/DerivedData -name 'Keepskip.app' -type d 2>/dev/null | head -1); echo "$a"; plutil -p "$a/Info.plist"; plutil -extract NSPhotoLibraryUsageDescription raw "$a/Info.plist"; tar -czf "$RUNNER_TEMP/app.tgz" -C "$(dirname "$a")" Keepskip.app
+          npx tauri ios build --target aarch64-sim --ci
+          a=$(find src-tauri/gen/apple/build ~/Library/Developer/Xcode/DerivedData -name 'Keepskip.app' -type d 2>/dev/null | head -1); echo "$a"; plutil -p "$a/Info.plist"; tar -czf "$RUNNER_TEMP/app.tgz" -C "$(dirname "$a")" Keepskip.app
       - uses: actions/upload-artifact@v4
         with:
           name: app
@@ -99,7 +111,7 @@ jobs:
           echo "In the library: $(have) of $n files"; [ "$(have)" -ge "$n" ]
           tar -xzf "$RUNNER_TEMP/app.tgz" -C "$RUNNER_TEMP"; xcrun simctl install "$id" "$RUNNER_TEMP/Keepskip.app"
           # The first start can take longer than the test waits
-          xcrun simctl launch "$id" co.antimeridian.keepskip; sleep 45; xcrun simctl io "$id" screenshot "$s/0_00_first.png"; xcrun simctl terminate "$id" co.antimeridian.keepskip || true
+          xcrun simctl launch "$id" co.antimeridian.keepskip; sleep 45; xcrun simctl io "$id" screenshot "$s/0_00_first.png"; xcrun simctl terminate "$id" co.antimeridian.keepskip || true; sleep 4; xcrun simctl io "$id" screenshot "$s/0_01_icon.png"
       - name: Load, sort and delete with real touches
         id: touch
         timeout-minutes: 30

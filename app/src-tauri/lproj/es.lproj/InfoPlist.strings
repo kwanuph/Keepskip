@@ -5,3 +5,4 @@ NSDownloadsFolderUsageDescription = "Se usa para organizar las fotos y documento
 NSRemovableVolumesUsageDescription = "Se usa para organizar las fotos y documentos de las unidades externas.";
 NSNetworkVolumesUsageDescription = "Se usa para organizar las fotos y documentos de las unidades de red.";
 NSFileProviderDomainUsageDescription = "Se usa para organizar las fotos y documentos de tus carpetas en la nube.";
+NSPhotoLibraryUsageDescription = "Se usa para mostrar tus fotos y vídeos de uno en uno, organizarlos en álbumes y eliminar los que elijas.";

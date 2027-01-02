@@ -1,0 +1,57 @@
+# Builds the iPhone app for real iPhones, signs it and sends it to TestFlight, where the people invited in App Store Connect can install it. It doesn't release anything on the App Store.
+# Runs when something is pushed to the testflight branch. ios-signing.ps1 prepares the secrets. Without them it builds an unsigned app and sends nothing.
+name: testflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [testflight]
+permissions:
+  contents: read
+concurrency:
+  group: testflight
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    env:
+      BUILD: ${{ github.run_number }}.${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup update stable --no-self-update && rustup target add aarch64-apple-ios
+      - run: npm ci
+      - run: bash ../.github/ios/project.sh "$BUILD"
+      - name: Build and sign
+        env:
+          CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_MOBILE_PROVISION }}
+        run: |
+          how=(--no-sign)
+          if [ -n "$CERTIFICATE" ]; then how=(--export-method app-store-connect); export IOS_CERTIFICATE="$CERTIFICATE" IOS_CERTIFICATE_PASSWORD="$PASSWORD" IOS_MOBILE_PROVISION="$PROFILE"; echo "SIGNED=1" >> "$GITHUB_ENV"
+          else echo "::notice::No signing secrets, so this build can't be installed"; fi
+          npx tauri ios build "${how[@]}" --config "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$BUILD\"}}}" --ci
+      - name: Look inside the app
+        run: |
+          ipa=$(find src-tauri/gen/apple/build -name '*.ipa' | head -1); echo "IPA=$PWD/$ipa" >> "$GITHUB_ENV"; ls -l "$ipa"; unzip -q "$ipa" -d "$RUNNER_TEMP/ipa"; a="$RUNNER_TEMP/ipa/Payload/Keepskip.app"
+          bash ../.github/ios/inside.sh "$a"
+          if [ -n "${SIGNED:-}" ]; then codesign --verify --deep --strict --verbose=2 "$a"; codesign -d --entitlements - "$a"; fi
+      - name: Send it to TestFlight
+        if: env.SIGNED
+        timeout-minutes: 30
+        env:
+          KEY_ID: ${{ secrets.APPLE_API_KEY }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          APP: ${{ vars.APP_STORE_ID }} # The number App Store Connect gave the app
+        run: |
+          export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/keys"; trap 'rm -rf "$API_PRIVATE_KEYS_DIR"' EXIT; (umask 077; mkdir -p "$API_PRIVATE_KEYS_DIR"; printf %s "$KEY" | base64 -d > "$API_PRIVATE_KEYS_DIR/AuthKey_$KEY_ID.p8")
+          # altool can end well although it failed, so its words count. It also takes another app of the same account unless it is told which one.
+          tool() { xcrun altool "$@" --apiKey "$KEY_ID" --apiIssuer "$ISSUER" 2>&1 | tee "$RUNNER_TEMP/altool.log"; [ "${PIPESTATUS[0]}" = 0 ] && ! grep -qiE '(^|[^a-z])error|failed' "$RUNNER_TEMP/altool.log"; }
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          tool --upload-package "$IPA" --type ios --apple-id "$APP" --bundle-id co.antimeridian.keepskip --bundle-version "$BUILD" --bundle-short-version-string "$version"
