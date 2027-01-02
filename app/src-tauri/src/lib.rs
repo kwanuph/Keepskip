@@ -228,6 +228,13 @@ fn unveil(win: tauri::WebviewWindow) {
     let _ = win.with_webview(|w| os::unveil(w.view_controller()));
 }
 
+/// A tap felt in the hand, when a swipe is far enough or a menu opens
+#[cfg(target_os = "ios")]
+#[tauri::command]
+fn buzz(win: tauri::WebviewWindow, firm: bool) {
+    let _ = win.with_webview(move |_| os::buzz(firm));
+}
+
 /// Opens the folder picker
 #[cfg(target_os = "ios")]
 #[tauri::command]
@@ -1086,7 +1093,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![boot, items, folders, save, album, names, permit, #[cfg(target_os = "ios")] leave, #[cfg(target_os = "ios")] unveil, pick, connect, disconnect, sources, aside, read, stop, delete, hide, pages, shape, #[cfg(desktop)] icon, look, unlook, glance, body, grep, open, reveal, visit, alike, mode, #[cfg(desktop)] zoom, usage, sweep, backup, restore, #[cfg(windows)] chrome, #[cfg(windows)] cover, #[cfg(windows)] spot, #[cfg(target_os = "macos")] words, halt, settle, found, rename, show, tiles, near])
+        .invoke_handler(tauri::generate_handler![boot, items, folders, save, album, names, permit, #[cfg(target_os = "ios")] leave, #[cfg(target_os = "ios")] unveil, #[cfg(target_os = "ios")] buzz, pick, connect, disconnect, sources, aside, read, stop, delete, hide, pages, shape, #[cfg(desktop)] icon, look, unlook, glance, body, grep, open, reveal, visit, alike, mode, #[cfg(desktop)] zoom, usage, sweep, backup, restore, #[cfg(windows)] chrome, #[cfg(windows)] cover, #[cfg(windows)] spot, #[cfg(target_os = "macos")] words, halt, settle, found, rename, show, tiles, near])
         .run(tauri::generate_context!())
         .expect("could not start the app");
 }

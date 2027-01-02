@@ -80,7 +80,7 @@ function flow(list, w, rh, gap, lh) { // Rows where the date changes leave room 
 }
 function spreadIn() { const few = S.list.length < 4, c = PG(), px = c.w / W, n = flow(S.list, (W - 68) * px, few ? 4 : S.list.length < 10 ? 3.1 : 2.4, 14 * px, 34 * px); S.y0 = zat(PH ? SAFE.t + 88 : 106, c); S.max = Math.max(0, n + S.y0 - zat(H - 40 - (base1() === 'bin' || base1() === 'left' || S.many ? 72 : 0), c)); S.scroll = clamp(S.scroll, 0, S.max); }
 const FZ = () => S.y0 || 0; // Position of the first row
-const laid = p => { const up = p === S.hovp && S.view !== 'one' ? .3 : 0, out = S.view === 'one'; return { p: [p.fx - S.fw / 2, .03 + p.rnd[1] * .02 + up, p.fy + FZ()], q: FLOOR, w: p.fw, h: p.fh, r: .17, ac: .6, a: out ? 0 : 1, s: .26, sb: .16 + up * .4, so: [.05, -.01 - up, .09 + up * .5], fog: 0, sh: 1, o: up ? 1 : (p.li % 4096) * .0002 }; };
+const laid = p => { const up = p === S.hovp && S.view !== 'one' ? .3 : 0, out = S.view === 'one', k = up && PH ? .94 : 1; /* Under a finger it gives way instead of rising */ return { p: [p.fx - S.fw / 2, .03 + p.rnd[1] * .02 + up, p.fy + FZ()], q: FLOOR, w: p.fw * k, h: p.fh * k, r: .17, ac: .6, a: out ? 0 : 1, s: .26, sb: .16 + up * .4, so: [.05, -.01 - up, .09 + up * .5], fog: 0, sh: 1, o: up ? 1 : (p.li % 4096) * .0002 }; };
 
 /* ---------- Sorting: one by one, in groups, by type ---------- */
 const MODE = live(() => [['one', tr('One by one')], ['set', tr('In groups')], ['kind', tr('By type')]]), TOP = 92; // TOP: below the top bar

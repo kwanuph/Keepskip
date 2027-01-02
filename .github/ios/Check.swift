@@ -245,6 +245,42 @@ final class Check: XCTestCase {
         shot("home")
     }
 
+    /// What a finger does in place of a mouse: holding a folder opens its menu, a swipe from the left edge goes back, and a dialog is pulled down to close
+    func test2WithFingers() {
+        let trip = button("Trip"), rename = button("Rename"), settings = button("Settings"), close = button("Close"), back = exact("Back")
+        func drag(_ x: CGFloat, _ y: CGFloat, _ dx: CGFloat, _ dy: CGFloat) {
+            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+            from.press(forDuration: 0.03, thenDragTo: from.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: .default, thenHoldForDuration: 0)
+            sleep(2)
+        }
+        app.launch()
+        see(trip, "the folder", within: 180)
+        sleep(2)
+        trip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -24)).press(forDuration: 1)
+        see(rename, "the menu of the folder")
+        shot("menu")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        sleep(1)
+        XCTAssertFalse(rename.exists, "A tap outside closes the menu")
+        press(trip, "the folder", until: button("More"), "More")
+        drag(6, 420, 270, 8)
+        see(settings, "Settings, after a swipe from the left edge of a folder")
+        shot("edge")
+        press(settings, "Settings", until: close, "Close")
+        press(button("Appearance"), "Appearance", until: back, "Back")
+        drag(12, 420, 270, 8)
+        XCTAssertFalse(back.exists, "A swipe from the left edge goes back to the list")
+        XCTAssertTrue(close.exists, "Settings stay open")
+        shot("settings")
+        drag(160, close.frame.midY, 4, 420)
+        XCTAssertFalse(close.exists, "Pulling the title down closes Settings")
+        press(settings, "Settings", until: close, "Close")
+        press(button("Appearance"), "Appearance", until: back, "Back")
+        drag(200, 420, 4, 380)
+        XCTAssertFalse(close.exists, "Pulling a list down from its top closes it too")
+        shot("closed")
+    }
+
     func test3Deleting() {
         app.launch()
         press(exact("To delete 2"), "To delete 2", within: 180, until: button("Delete 2 files"), "Delete 2 files")

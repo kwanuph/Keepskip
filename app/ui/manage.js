@@ -2,8 +2,8 @@
 const FINDER = () => (WIN ? tr('Open in File Explorer') : tr('Open in Finder')), noMenu = () => { $('.menu', stage)?.remove(); };
 function menu(L, at) { // L: [text, what it does, icon, red]. at: the pointer's position, or the button to open under
   noMenu(); L = L.filter(Boolean); if (!L.length) return; hush(); untip(); const e = document.createElement('div'), from = at.matches ? at : null; e.className = 'menu'; e.setAttribute('role', 'menu'); e.innerHTML = L.map(([t, , i, red], n) => `<button role="menuitem" data-n="${n}"${red ? ' class="red"' : ''}>${ic(i)}<span>${esc(t)}</span></button>`).join(''); stage.append(e);
-  const o = stage.getBoundingClientRect(), r = from?.getBoundingClientRect(), w = e.offsetWidth, h = e.offsetHeight, x = r ? r.right - o.left - w : at.x, y = r ? r.bottom - o.top + 8 : at.y; e.style.left = clamp(x, 10, W - w - 10) + 'px'; e.style.top = (y + h > H - 10 ? Math.max(10, (r ? r.top - o.top - 8 : at.y) - h) : y) + 'px';
-  e.addEventListener('click', x => { x.stopPropagation(); const b = x.target.closest('button'); if (!b) return; noMenu(); L[+b.dataset.n][1](); }); if (x0()) $('button', e).focus();
+  const o = stage.getBoundingClientRect(), r = from?.getBoundingClientRect(), w = e.offsetWidth, h = e.offsetHeight, gap = at.gap || 0, x = r ? r.right - o.left - w : at.x - (gap && w / 2), y = r ? r.bottom - o.top + 8 : at.y + gap; /* gap: room for the finger */ e.style.left = clamp(x, 10, W - w - 10) + 'px'; e.style.top = (y + h > H - 10 ? Math.max(10, (r ? r.top - o.top - 8 : at.y - gap) - h) : y) + 'px';
+  e.addEventListener('click', x => { x.stopPropagation(); const b = x.target.closest('button'); if (!b) return PH ? noMenu() : 0; noMenu(); L[+b.dataset.n][1](); }); if (x0()) $('button', e).focus();
 }
 function menuKey(e) { // While a menu is open, keys only work inside it
   const m = $('.menu', stage), L = m && $$('button', m); if (!m) return false; if (['Enter', ' '].includes(e.key) && m.contains(document.activeElement)) return true; e.preventDefault(); const i = L.indexOf(document.activeElement); if (e.key === 'Escape' || e.key === 'Tab') noMenu(); else if (e.key === 'ArrowDown') L[(i + 1) % L.length].focus(); else if (e.key === 'ArrowUp') L[(i < 1 ? L.length : i) - 1].focus(); return true;
@@ -15,9 +15,10 @@ function fileMenu(q) { // What can be done with one file, depending on the scree
     (v === 'all' || v === 'src') && !p.g && [tr('Sort from this file'), () => sort(null, p), 'ar'], spread() && v !== 'one' && [tr('Select'), () => picks(q), 'ck'], bin && [tr('Put back|Undo', 1), () => act.unbin([p]), 'u'], p.left > 0 && !bin && [tr('Move back to files to sort'), () => act.unleave([p]), 'u'],
     !sorting && !bin && [p.g ? tr('Change folder') : tr('Add to folder'), () => act.folders([p]), 'g'], v === 'group' && [tr('Remove from folder'), () => act.takeout([q]), 'x'], !sorting && !bin && [tr('Delete'), () => toss([p]), 't', 1]];
 }
-addEventListener('contextmenu', e => { // Right-click on a folder or a file
-  if (e.target !== cv || $('.sheet', stage) || S.tour || S.burst || S.view === 'first' || WIN && e.clientY < 72) return; const q = pos(e), m = markAt(q.x, q.y); if (m) return m.src || m === spare ? null : menu(folderMenu(m), q); const p = pickAt(q.x, q.y); if (p && !(S.view === 'sort' && !(p.oi === 0 || p.bx || p.skip < 0))) menu(fileMenu(p), q);
-});
+function menuAt(q) { // The menu of a folder or a file, and whether there was one
+  const m = markAt(q.x, q.y), p = m ? null : pickAt(q.x, q.y); if (m ? m.src || m === spare : !p || S.view === 'sort' && (PH || !(p.oi === 0 || p.bx || p.skip < 0))) return false; menu(m ? folderMenu(m) : fileMenu(p), q); return true;
+}
+addEventListener('contextmenu', e => { if (e.target === cv && !PH && !$('.sheet', stage) && !S.tour && !S.burst && S.view !== 'first' && !(WIN && e.clientY < 72)) menuAt(pos(e)); }); // Right-click. For a finger, see touch.js
 
 /* ---------- Selecting several files ---------- */
 // S.many: whether files are being selected in an open list, S.sel: the selected ones, S.last: where a range starts

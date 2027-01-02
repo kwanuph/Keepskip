@@ -35,7 +35,7 @@ const holdPh = q => PH && S.view === 'sort' && S.mode === 'one' && !S.burst && !
 const flung = (x, y, vx, vy) => (Math.hypot(vx, vy) < .45 || Math.hypot(x, y) < 28 ? '' : Math.abs(vy) > Math.abs(vx) ? (vy < 0 ? 'trash' : S.g || S.tour ? 'put' : '') : vx < 0 ? 'hold' : 'later'); // A quick flick counts even when it's short
 const sayPh = Object.assign(document.createElement('div'), { className: 'aim1', hidden: true }); tags.before(sayPh);
 function tellPh(aim, quiet) { // Shows the outcome at the top of the screen, away from the finger, while the file is held. quiet: only marks the button, for the tutorial
-  const g = aim === 'put' ? (S.drop && typeof S.drop !== 'string' ? S.drop : S.tour ? box1() : S.g) : null, key1 = aim && aim + (g?.name || '') + !!quiet; if (sayPh.key1 === key1) return; sayPh.key1 = key1; sayPh.hidden = !aim || !!quiet; $$('.low2 .key', ui).forEach(b => b.classList.toggle('aim', b.dataset.do === aim)); if (!aim) return;
+  const g = aim === 'put' ? (S.drop && typeof S.drop !== 'string' ? S.drop : S.tour ? box1() : S.g) : null, key1 = aim && aim + (g?.name || '') + !!quiet; if (sayPh.key1 === key1) return; sayPh.key1 = key1; sayPh.hidden = !aim || !!quiet; $$('.low2 .key', ui).forEach(b => { const k = b.dataset.do, on = k === aim; b.classList.toggle('aim', on); DROPS.spread(b, on, k === 'hold' ? .6 : k === 'later' ? -.6 : 0, -.6); }); if (!aim) return; if (!quiet) buzz();
   const [i, t] = { hold: ['kp', tr('Keep')], later: ['sk', tr('Skip')], trash: ['t', tr('Delete')], put: ['dir', esc(g?.name || '')] }[aim] || []; sayPh.dataset.aim = aim; sayPh.innerHTML = `${ic(i)}<b>${t}</b>`;
 }
 function pilePh(p) { // One by one: the file fills the width, with the next ones showing behind it

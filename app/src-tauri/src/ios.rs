@@ -237,6 +237,20 @@ pub fn unveil(page: *mut c_void) {
     }
 }
 
+/// A light or firm tap felt in the hand. Does nothing on phones without the hardware or with System Haptics off. Call on the main thread.
+pub fn buzz(firm: bool) {
+    thread_local!(static TAPS: [Option<Retained<AnyObject>>; 2] = [0isize, 1].map(|style| unsafe { // UIImpactFeedbackStyle: light, medium
+        let new: Allocated<AnyObject> = msg_send![class!(UIImpactFeedbackGenerator), alloc];
+        msg_send![new, initWithStyle: style]
+    }));
+    TAPS.with(|t| {
+        if let Some(tap) = &t[usize::from(firm)] {
+            let _: () = unsafe { msg_send![&**tap, impactOccurred] };
+            let _: () = unsafe { msg_send![&**tap, prepare] }; // So the next one comes without a delay
+        }
+    });
+}
+
 /// Keeps the clock at the top readable on the theme chosen in Settings. Call on the main thread with a UIViewController.
 pub fn shade(page: *mut c_void, dark: Option<bool>) {
     let style: isize = dark.map_or(0, |d| if d { 2 } else { 1 }); // UIUserInterfaceStyle: whatever the phone uses, light, dark
