@@ -92,7 +92,7 @@ void main(){ vec2 p = (v * 2. - 1.) * V; p.y = -p.y; float u = rim(p), e = (u - 
   o = mix(outer, vec4(s0 + (hash(p + fract(uT)) - .5) / 230., 1.), a); }`;
   /* ---------- Setup ---------- */
   const HZ = 120, all = new Set(), kept = new Map(), M = { x: -1e4, y: -1e4, tab: false }, HI = matchMedia('(forced-colors: active)');
-  let gl = null, gc, P, light, final, nil, shot, ready = false, dead = false, weak = false, again = 0, flat = false, pick = false, lost = 0, q = 1, slow = 12, seen = 0, on = 0, was = 0, left = 0, took = -1e4, see = null, snap = null, nets = new Map();
+  let gl = null, gc, P, light, final, nil, shot, ready = false, dead = false, weak = false, again = 0, flat = false, pick = false, lost = 0, q = 1, slow = 12, seen = 0, on = 0, was = 0, left = 0, took = -1e4, plain = 0, see = null, snap = null, nets = new Map();
   const off = () => flat || weak && !pick || dead || HI.matches;
   // Until the first droplets are drawn at startup, buttons stay hidden instead of showing flat for a moment. up: resolved once it's known how buttons will look.
   let brew = false, up1; const up = new Promise(r => { up1 = r; }), bare1 = () => { up1(); if (brew) { brew = false; document.documentElement.classList.remove('brew'); } };
@@ -236,12 +236,16 @@ void main(){ vec2 p = (v * 2. - 1.) * V; p.y = -p.y; float u = rim(p), e = (u - 
     pick(v) { pick = true; keepSet('form', v); this.form(v); }, begin,
     tint() { for (const g of all) { g.pane = null; g.stale = true; } took = -1e4; },
     dry(e) { if (e.dew) bare(e.dew); },
+    clear(ms) { if (!shot || !gl || !see) return; plain = performance.now() + ms; copy1(false); }, // On a phone that goes to another screen, the copy below is too slow to follow the photos that leave. Until they're gone, the buttons show the empty background.
     look(last, busy) { // Called right after the main canvas is drawn. Keeps a small copy of what's behind the buttons. busy: a phone is following a finger, and making the copy would hold it up
-      if (!all.size || !gl) return; const t = performance.now(); if (shot && (busy || !last && t - took < Math.max(PH ? 250 : 100, heavy * 14))) return; took = t; const w = Math.max(1, Math.round(W / 2)), h = Math.max(1, Math.round(H / 2)), v = snap ??= document.createElement('canvas'), c = v.getContext('2d', { alpha: false }), same = v.width === w && v.height === h && shot; if (!same) { v.width = w; v.height = h; } see = [W, H];
-      const f = c.createLinearGradient(0, 0, 0, h), css = a => `rgb(${a.map(x => Math.round(x * 255))})`; f.addColorStop(0, css(LK.sky)); f.addColorStop(1, css(LK.fog)); c.fillStyle = f; c.fillRect(0, 0, w, h); c.drawImage(cv, 0, 0, w, h); shot ||= tex(true); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, shot); if (same) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, v); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v); gl.generateMipmap(gl.TEXTURE_2D);
-      for (const g of all) { if (g.e.classList.contains('wet')) g.stale = true; else paint(g); } print(); kick();
+      if (!all.size || !gl) return; const t = performance.now(); if (plain) { if (!last && t < plain) return; plain = 0; took = -1e4; } if (shot && (busy || !last && t - took < Math.max(PH ? 250 : 100, heavy * 14))) return; took = t; copy1(true);
     },
   };
+  function copy1(real) { // real: with the photos
+    const w = Math.max(1, Math.round(W / 2)), h = Math.max(1, Math.round(H / 2)), v = snap ??= document.createElement('canvas'), c = v.getContext('2d', { alpha: false }), same = v.width === w && v.height === h && shot; if (!same) { v.width = w; v.height = h; } see = [W, H];
+    const f = c.createLinearGradient(0, 0, 0, h), css = a => `rgb(${a.map(x => Math.round(x * 255))})`; f.addColorStop(0, css(LK.sky)); f.addColorStop(1, css(LK.fog)); c.fillStyle = f; c.fillRect(0, 0, w, h); if (real) c.drawImage(cv, 0, 0, w, h); shot ||= tex(true); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, shot); if (same) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, v); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v); gl.generateMipmap(gl.TEXTURE_2D);
+    for (const g of all) { if (g.e.classList.contains('wet')) g.stale = true; else paint(g); } print(); kick();
+  }
 })();
 /* ---------- Selected tab ---------- */
 // Among tabs and similar choices, the droplet rests on the selected one and slides over when another is picked

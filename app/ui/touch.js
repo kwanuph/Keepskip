@@ -47,8 +47,12 @@ const bump = v => { if (PH && !still && spread()) cv.animate([{ translate: '0 0'
 
 /* Pulling a dialog down, and going back from the left edge */
 let own2 = null, slideT = 0; const slideUi = (x, ms) => { // Moves the whole screen sideways. What's moved becomes the box its buttons are placed in, so it has to be as large as the screen, and nothing may stay behind afterwards.
-  clearTimeout(slideT); stage.classList.add('slid'); for (const e of [cv, ui, tags]) { e.style.transition = ms ? `translate ${ms}ms ${SPRING}` : ''; e.style.translate = x + 'px 0'; } if (ms) slideT = setTimeout(() => { stage.classList.remove('slid'); for (const e of [cv, ui, tags]) e.style.transition = e.style.translate = ''; }, ms + 20);
-};
+  clearTimeout(slideT); stage.classList.add('slid'); for (const e of [cv, ui, tags]) { e.style.transition = ms ? `translate ${ms}ms ${SPRING}` : ''; e.style.translate = x + 'px 0'; } if (ms) slideT = setTimeout(unslid, ms + 20);
+}, unslid = () => { clearTimeout(slideT); stage.classList.remove('slid'); for (const e of [cv, ui, tags]) e.style.transition = e.style.translate = ''; };
+function back3(x) { // Goes back, and the photos leave from where the finger let go of them
+  const b = $('.back', ui); if (S.many) { b?.click(); return slideUi(0, 360); } /* Only the selection ends, and the list stays */ const by = V.mul(cam.r, x * DD / cam.F), days = $$('.day', tags); unslid(); for (const e of days) e.style.translate = x + 'px 0'; setTimeout(() => days.forEach(e => { e.style.translate = ''; }), 240); /* They fade where they are */
+  for (const p of cast) if (p.cur) p.cur = { ...p.cur, p: V.add(p.cur.p, by) }; b?.click();
+}
 addEventListener('touchstart', e => {
   own2 = null; if (!PH || e.touches.length > 1 || S.tour) return; const t = e.touches[0], s = $$('.sheet', stage).at(-1), card = s && $(':scope > .list', s); let down = !!card && !s.busy && !!$(':scope > .shut', card) && card.contains(e.target) && !e.target.closest('input');
   for (let n = e.target; down && n !== card; n = n.parentNode) if (n.scrollTop > 0) down = false; const edge = t.clientX < 30 && (s ? !!card?.matches('.in2') : spread() && S.view !== 'one' && !S.burst && !!$('.back', ui)); if (down || edge) own2 = { s, card, down, edge, x: t.clientX, y: t.clientY, to: '', on: false, tr: [] };
@@ -62,7 +66,7 @@ addEventListener('touchmove', e => {
 function ended(e) {
   const g = own2; own2 = null; if (!g?.on) return; if (e.cancelable) e.preventDefault(); const k = g.to === 'down' ? 2 : 1, a = g.tr[0], b = g.tr.at(-1), v = e.timeStamp - b[0] > 90 ? 0 : (b[k] - a[k]) / Math.max(16, b[0] - a[0]), all = g.to === 'down' ? g.card.offsetHeight : W, go = e.type === 'touchend' && (g.d > Math.min(180, all * .36) && v > -.15 || v > .45 && g.d > 16);
   if (g.to === 'down') { if (go) $(':scope > .shut', g.card).click(); if (!g.s.isConnected) return; g.card.style.transition = `translate .4s ${SPRING}`; g.card.style.translate = '0 0'; g.s.style.removeProperty('--vo'); return; }
-  if (g.s) return go ? g.s.back() : g.s.page?.(1, true); if (go) $('.back', ui)?.click(); slideUi(0, go ? 320 : 360);
+  if (g.s) return go ? g.s.back() : g.s.page?.(1, true); go ? back3(g.d) : slideUi(0, 360);
 }
 addEventListener('touchend', ended, { capture: true, passive: false }); addEventListener('touchcancel', ended, true);
 
