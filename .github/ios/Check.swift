@@ -297,6 +297,14 @@ final class Check: XCTestCase {
         press(settings, "Settings", until: close, "Close")
         reach(button("Appearance"), "Appearance")
         press(button("Appearance"), "Appearance", until: back, "Back")
+        for name in ["Flat", "Droplet"] { // Ink washes out after a long press too
+            spot(button(name), 0.4, 0.4).press(forDuration: 0.9)
+            sleep(3)
+            let tile = button(name).frame, c = color(CGRect(x: tile.minX + 6, y: tile.maxY - 30, width: 14, height: 10))
+            print("== \(name) after a long press: \(c)")
+            shot("held-\(name)")
+            XCTAssertGreaterThan(c.min()!, 120, "The ink stays on \(name)")
+        }
         drag(12, 420, 270, 8)
         XCTAssertFalse(back.exists, "A swipe from the left edge goes back to the list")
         XCTAssertTrue(close.exists, "Settings stay open")
@@ -383,6 +391,54 @@ final class Check: XCTestCase {
         reach(button("Appearance"), "Appearance")
         for name in ["Appearance", "Flat", "Droplet", "Close"] { hold(button(name)) }
         hold(button("Continue sorting", "Start sorting"))
+    }
+
+    /// Comes back to the video many times over and opens it every time. Now and then it stayed black.
+    func test8Video() throws {
+        let how = ProcessInfo.processInfo.environment["VIDEO"]
+        try XCTSkipUnless(how != nil, "Only in the runs for the video")
+        let length = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+:[0-9][0-9]")).firstMatch, time = app.sliders["Playback position"]
+        func start() {
+            app.launch()
+            press(button("Continue sorting", "Start sorting"), "Continue sorting", within: 180, until: exact("Keep"), "“Keep”")
+            for _ in 0..<30 where !length.exists { swipe(170, 0) }
+            see(length, "the length of the video")
+        }
+        readLibrary(tour: false)
+        if how == "hold" { // The card shows a still picture, and the video only plays once it's open
+            press(button("Settings"), "Settings", until: button("Close"), "Close")
+            reach(button("Autoplay videos"), "Autoplay videos")
+            press(button("Autoplay videos"), "Autoplay videos")
+            shot("hold")
+            press(button("Close"), "Close")
+        }
+        start()
+        let from = Date()
+        var round = 0, black = 0
+        while Date().timeIntervalSince(from) < 13 * 60 {
+            round += 1
+            usleep(UInt32.random(in: 300_000...1_500_000))
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).tap()
+            var c: [UInt8] = [0, 0, 0]
+            let tapped = Date()
+            repeat { usleep(400_000); c = color(CGRect(x: 150, y: 330, width: 100, height: 80)) } while !(c[0] > 180 && c[2] < 130) && Date().timeIntervalSince(tapped) < 9
+            let shows = c[0] > 180 && c[2] < 130
+            print("== Round \(round): \(shows ? "shows" : "BLACK") at \(time.exists ? "\(time.value ?? "")" : "no time"), \(c), after \(String(format: "%.1f", Date().timeIntervalSince(tapped))) s")
+            if !shows {
+                black += 1
+                shot("black\(round)")
+                note("stuck")
+                app.terminate()
+                start()
+                continue
+            }
+            press(exact("Back"), "Back")
+            swipe(170, 0)
+            press(button("Undo"), "Undo")
+            see(length, "the length of the video, after Undo")
+        }
+        print("== Black in \(black) of \(round) rounds, \(how ?? "")")
+        XCTAssertEqual(black, 0, "The video stayed black")
     }
 
     func test5Taps() {
